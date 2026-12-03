@@ -79,8 +79,11 @@ since it is most likely a typo.
 
 ## Keep test output as an artifact
 
-A test run's output goes to the build log, and the run's `$out` is
-empty. If your binary cache does not store build logs, or your CI keeps
+A test run's output goes to the build log (`nix log
+.#checks.x86_64-linux."<name>"`; see
+[Check outputs and logs](../reference/outputs.md#check-outputs-and-logs)),
+and the run's `$out` is empty. If your binary cache does not store
+build logs, or your CI keeps
 logs as artifacts, copy the raw output into `$out` with a
 [`test.postRun`](../reference/options/packages.md#packagesnametestpostrun)
 snippet:
@@ -89,9 +92,10 @@ snippet:
 workspaces.main.memberDefaults.test.postRun = ''cp "$log" "$out/log"'';
 ```
 
-Every test run and doctest run then has its output in `log`. The output
-holds timings and, with several test threads, lines in a varying order,
-so such a run is not reproducible: `nix build --rebuild` of it fails.
+Every test run then has its output in `log`. A doctest check has its
+`log` already, with no snippet. The output holds timings and, with
+several test threads, lines in a varying order, so such a run is not
+reproducible: `nix build --rebuild` of it fails.
 
 ## A clippy check fails where `cargo clippy` passes
 

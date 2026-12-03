@@ -31,17 +31,22 @@
 //!   "value": V, "sep": "" }` replaces, `{ "value": V, "sep": S }`
 //!   appends): the package's `test.env`, then its `test.path` on `PATH`.
 //! - `postRun`: a program run after passing doctests (the package's
-//!   `test.postRun` snippets, `test.keepLog`'s copy), in `$TMPDIR`, with
-//!   `log` and `out` set.
+//!   `test.postRun` snippets), in `$TMPDIR`, with `log` and `out` set.
 //!
 //! The doctests get a fresh, empty `HOME` in `$TMPDIR`
 //! ([`Outer::test_base`]), and `RUST_TEST_THREADS` is set to the job count
 //! ([`Outer::jobs`]); the test env overrides either. The combined stdout and stderr go to the build log and
-//! to [`LOG_FILE`] in `$TMPDIR`, not `$out`: the output holds timings and
-//! lines in a varying order, and `nix build --rebuild` compares `$out`,
-//! which stays empty unless the post-run program fills it. The derivation
-//! fails when rustdoc exits non-zero, with a hint for each path the log
-//! names that the source view lacks ([`breakbulk_unit::view_hints`]).
+//! to [`LOG_FILE`] in `$TMPDIR`, copied to `$out/log` after passing
+//! doctests, before the post-run program. Not the build log alone, as a
+//! test run's: what users build is the doctest's check, a link to this
+//! output through its wrapper (`rootShape` in lib/instantiate.nix), and
+//! the check can print the log into its own build log (`nix log` of the
+//! check) only from the output. That makes the output differ between
+//! runs (timings, lines in a varying order); `nix build --rebuild` of the
+//! check rebuilds the link, never the doctests, so it loses nothing. The
+//! derivation fails when rustdoc exits non-zero, with a hint for each path
+//! the log names that the source view lacks
+//! ([`breakbulk_unit::view_hints`]).
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
@@ -249,6 +254,8 @@ pub fn doctest(d: &RenderedDoctest, outer: &Outer) -> Result<(), Error> {
         }
         return Err(Error(msg));
     }
+    let kept = out.join("log");
+    std::fs::copy(&log, &kept).map_err(|e| io_err("copying the log to", &kept, e))?;
     if let Some(program) = &config.post_run {
         post_run(program, outer, &log, &out)?;
     }

@@ -229,6 +229,28 @@ They add about one name per distinct prefix to `nix flake check`'s list,
 and build nothing the checks themselves do not. A group has
 `breakbulkCheckGroup = true`, which tells it from a leaf check.
 
+### Check outputs and logs
+
+What building a check gives, and where its log is. `nix log
+.#checks.<system>."<name>"` prints a check's build log, from your store
+or a binary cache that keeps logs.
+
+| Check | Its output | `nix log` of it |
+|---|---|---|
+| test run, bench run | an empty directory, unless a [`test.postRun`](options/packages.md#packagesnametestpostrun) snippet fills it | the test binary's output |
+| doctest | a link to the doctest's output: `log` holds rustdoc's output, next to what a `test.postRun` snippet adds | the same output, which the check prints |
+| a skipped run or doctest (required features, a target that cannot run doctests) | a file (a run) or `log` (a doctest) saying why | why it was skipped |
+| group | a link per check it holds, named as the check | nothing: name the check instead |
+
+A test run's output is not in its `$out`, so that `nix build --rebuild`
+of a passing run passes. A doctest's is, because its check is a link to
+the derivation that runs rustdoc, not that derivation
+([Test output](../explanation/products.md#tests)). With a
+group's `result`, `cat result/<name>/log` reads a doctest's output, and
+`nix log .#checks.<system>."<name>"` any check's. A check that fails
+names the derivation that failed, and `nix log` of that derivation
+prints its log.
+
 ### Test apps and `apps`
 
 A test app (`testApps.<pkg>.<binary>`) is a derivation whose

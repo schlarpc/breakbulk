@@ -614,8 +614,10 @@ rec {
   #                        with the reason; a test root's is the stub, which
   #                        succeeds and logs it.
   #   doctests.<pkg>       a small derivation linking the doctest's output
-  #                        (its `log`), or a log saying why the plan has no
-  #                        doctest for the package; `breakbulkDoctest`
+  #                        (its `log`) and printing that log, so that `nix
+  #                        log` of it shows the doctests' output; or a log
+  #                        saying why the plan has no doctest for the
+  #                        package; `breakbulkDoctest`
   #   docs                 the docs derivation's output, or null
   #   allUnits             building it builds every unit of the plan
   #                        (`$out/units` lists their outputs): what check
@@ -708,6 +710,7 @@ rec {
             ''
               if [ -e "$wrapper/root" ]; then
                 ${coreutils}/bin/ln -s "$wrapper/root" "$out"
+                if [ -e "$out/log" ]; then ${coreutils}/bin/cat "$out/log"; fi
               else
                 ${coreutils}/bin/mkdir "$out"
                 printf 'skipped: %s\n' "$(<"$wrapper/not-built")" > "$out/log"

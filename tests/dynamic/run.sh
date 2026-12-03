@@ -34,6 +34,8 @@
 #     them with, and does not hold the
 #     package's whole source view where it has a "run" view;
 #   - repo.explainSharing works in dynamic mode;
+#   - with doctests: `nix log` of each check, test run or doctest, in
+#     both modes, prints its test result;
 #   - walking-skeleton and doctests, in both modes with `ca` off and on,
 #     build with only the Nix features their repo.nixFeatures lists;
 #   - with declared-paths: the plans' `buildScriptPaths` checks fail
@@ -513,6 +515,48 @@ print("true" if r["importFromDerivation"] else "false", " ".join(n for k, n in n
     done
   done
 done
+
+# `nix log` of each of doctests' repo.checks, in both modes as the batch
+# built them, prints its output: a test run's own, and a doctest check's,
+# which links the doctest derivation through its wrapper, the doctests'
+# (`rootShape` in lib/instantiate.nix).
+case " ${fixtures[*]} " in
+  *" doctests "*)
+    for mode in dynamic ifd; do
+      say "doctests: nix log of each check (mode = $mode)"
+      modeArgs=(--arg mode "\"$mode\"")
+      [ "$mode" = ifd ] && modeArgs+=(--arg ca true)
+      mapfile -t checkDrvs < <(nixm eval --json -f "$REPO/tests/dynamic" "${modeArgs[@]}" repos.doctests.checks \
+        --apply 'cs: builtins.mapAttrs (_: d: d.drvPath) cs' | python3 -c '
+import json, sys
+for n, d in sorted(json.load(sys.stdin).items()):
+    print(n, d)
+')
+      doctestChecks=0
+      for line in "${checkDrvs[@]}"; do
+        name=${line%% *}
+        drv=${line#* }
+        if ! nixm log "$drv" >"$WORK/check.log" 2>"$WORK/check.err"; then
+          cat "$WORK/check.err" >&2
+          echo "FAIL: doctests ($mode): nix log $name" >&2
+          status=1
+        elif ! grep -q '^test result: ok\.' "$WORK/check.log"; then
+          cat "$WORK/check.log" >&2
+          echo "FAIL: doctests ($mode): nix log $name has no test result" >&2
+          status=1
+        else
+          case $name in */doctest) doctestChecks=$((doctestChecks + 1)) ;; esac
+        fi
+      done
+      if [ "$doctestChecks" -eq 0 ]; then
+        echo "FAIL: doctests ($mode): no doctest check (vacuous)" >&2
+        status=1
+      else
+        echo "doctests ($mode): nix log shows each of ${#checkDrvs[@]} checks' test result, $doctestChecks doctests" >&2
+      fi
+    done
+    ;;
+esac
 
 # A check variant (no roots) builds every unit through `units.drv`.
 case " ${fixtures[*]} " in

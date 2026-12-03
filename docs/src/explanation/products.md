@@ -381,7 +381,19 @@ passing run would fail `nix build --rebuild`, which compares outputs, and
 `--rebuild` is how you check that a test still passes. breakbulk does not
 parse the output into a stable form either: that would tie it to
 libtest's and nextest's formats, and `harness = false` tests have
-neither. Doctest runs work the same way.
+neither.
+
+Doctests differ, because their check is not the derivation that runs
+them. Rustdoc compiles and runs the examples in one process, and that
+process's derivation exists only after instantiation, so the check
+`…/<pkg>/doctest` is a small derivation that links its output. Its own
+build log would be empty. Instead, the doctest derivation keeps the
+output in `$out/log`, and the check prints that file when it builds. So
+`nix log <check>` shows the doctests' output for doctests too, and
+`result/log` holds it. The doctest's output then differs between runs.
+That loses nothing: `nix build --rebuild` of the check rebuilds the
+link, never the doctests. See
+[where each check's output and log are](../reference/outputs.md#check-outputs-and-logs).
 
 - [`test.postRun`](../reference/options/packages.md#packagesnametestpostrun)
   (a [run setting](configuration.md#run-settings): per package, per

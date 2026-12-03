@@ -5,7 +5,8 @@
 #
 #   nix build -f tests/test-runs doctests
 #
-#   doctests                every doctest derivation passes, and the set of
+#   doctests                every doctest derivation passes, its output
+#                           holds its `log` with no `postRun`, and the set of
 #                           `test … ok|ignored` lines equals plain
 #                           `cargo test`'s (dev-dependency,
 #                           should_panic, compile_fail, no_run, ignore,
@@ -192,13 +193,8 @@ let
       test.postRun = keepLogRun;
     });
 
-  doctestsWs = mk "doctests" {
-    packages = keepLog [
-      "dd"
-      "e2024"
-      "helper"
-    ];
-  };
+  # No `postRun`: a doctest's output holds its log without one.
+  doctestsWs = mk "doctests" { };
 
   # Plain `cargo test` over the same sources (which have no other tests).
   cargoDoctests =
