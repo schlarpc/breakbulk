@@ -102,6 +102,8 @@ let
     build-std = [ buildStd.repos.bare ];
     build-std-deps = [ buildStd.repos.hosted ];
     cargo-config = [ dynamic.repos.cargo-config ];
+    # Its clippy units fail by design without dynamic's warning.
+    cargo-lint-group = [ dynamic.repos.cargo-lint-group ];
     cdylib-debug = [ products.repos.cdylibDebug ];
     # Its clippy units fail by design (disallowed methods): the default
     # variant only.

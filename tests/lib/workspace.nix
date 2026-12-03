@@ -29,6 +29,7 @@ let
       defaultTools
       mkPlan
       mkCargoEnv
+      mkMetadataCargo
       testRuns
       testApps
       dynamic

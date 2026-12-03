@@ -340,6 +340,89 @@ let
       );
     };
 
+  # The lints of clippy's `cargo` group. Clippy runs `cargo metadata` for
+  # a crate where any of them is not allowed (clippy_lints
+  # src/cargo/mod.rs, `Cargo::check_crate`).
+  cargoGroupLints = [
+    "cargo_common_metadata"
+    "multiple_crate_versions"
+    "negative_feature_names"
+    "redundant_feature_names"
+    "wildcard_dependencies"
+  ];
+
+  # Whether clippy runs `cargo metadata` for a member: its effective
+  # `[lints]` table (`lints`), as Cargo passes it to rustc, then the
+  # clippy arguments (`args`), which come after, each later flag winning.
+  # Cargo orders `[lints]` by priority, then by name descending (cargo
+  # src/workspace/parser/mod.rs, `lints_to_rustflags`), so at equal
+  # priority the `cargo` group comes after its own lints. A crate's
+  # `#![warn(clippy::cargo)]` and the variant's rustflags are not seen.
+  clippyRunsCargoMetadata =
+    { lints, args }:
+    let
+      levels = {
+        "-A" = "allow";
+        "--allow" = "allow";
+        "-W" = "warn";
+        "--warn" = "warn";
+        "-D" = "deny";
+        "--deny" = "deny";
+        "-F" = "forbid";
+        "--forbid" = "forbid";
+        "--force-warn" = "force-warn";
+      };
+      argFlags =
+        i:
+        if i >= lib.length args then
+          [ ]
+        else
+          let
+            a = lib.elemAt args i;
+            m = builtins.match "(-[AWDF]|--[a-z-]+=)(.+)" a;
+            flag = lib.removeSuffix "=" (lib.head m);
+          in
+          if levels ? ${a} && i + 1 < lib.length args then
+            [
+              {
+                level = levels.${a};
+                name = lib.elemAt args (i + 1);
+              }
+            ]
+            ++ argFlags (i + 2)
+          else
+            lib.optional (m != null && levels ? ${flag}) {
+              level = levels.${flag};
+              name = lib.elemAt m 1;
+            }
+            ++ argFlags (i + 1);
+      fromArgs = lib.concatMap (
+        f:
+        lib.optional (lib.hasPrefix "clippy::" f.name) (f // { name = lib.removePrefix "clippy::" f.name; })
+      ) (argFlags 0);
+      fromLints =
+        lib.sort (a: b: if a.priority != b.priority then a.priority < b.priority else a.name > b.name)
+          (
+            lib.mapAttrsToList (name: c: {
+              inherit name;
+              level = if builtins.isAttrs c then c.level else c;
+              priority = if builtins.isAttrs c then c.priority or 0 else 0;
+            }) (lints.clippy or { })
+          );
+      apply =
+        acc: f:
+        let
+          n = lib.replaceStrings [ "-" ] [ "_" ] f.name;
+        in
+        if n == "cargo" then
+          lib.genAttrs cargoGroupLints (_: f.level)
+        else if lib.elem n cargoGroupLints then
+          acc // { ${n} = f.level; }
+        else
+          acc;
+    in
+    lib.any (l: l != "allow") (lib.attrValues (lib.foldl' apply { } (fromLints ++ fromArgs)));
+
   # `cargo clippy` as a variant: a check variant with clippy-driver as the
   # workspace wrapper, its arguments in `CLIPPY_ARGS` (each followed by
   # `__CLIPPY_HACKERY__`, as `cargo clippy -- ARGS` passes them), and the
@@ -347,7 +430,9 @@ let
   # directory up to the repository root, through `CLIPPY_CONF_DIR`, and
   # the `Cargo.toml` of the working directory (the workspace root), whose
   # `[lints]` table `lint_groups_priority` checks and skips without a
-  # word when it is missing.
+  # word when it is missing. The members whose lints or `args` turn on
+  # the `cargo` group get the workspace's `cargo metadata`
+  # (`clippyRunsCargoMetadata`).
   clippy =
     {
       name ? "clippy",
@@ -372,6 +457,7 @@ let
             ];
             dirVar = "CLIPPY_CONF_DIR";
             workingDirFiles = [ "Cargo.toml" ];
+            cargoMetadata = lib.mkDefault ({ lints, ... }: clippyRunsCargoMetadata { inherit lints args; });
           };
         };
       };
@@ -487,6 +573,7 @@ in
   inherit
     featurePowerset
     clippy
+    clippyRunsCargoMetadata
     coverage
     tools
     packageRuns

@@ -109,6 +109,9 @@ rec {
       #   `value`, the view (IFD mode; never read in dynamic mode)
       # sources.wrapperConfig."<dir>" = a member's tree of the workspace
       #   wrapper's config files (sourceViews.wrapperConfigTree), for `wrapperConfigVar`
+      # sources.wrapperCargo."<dir>" = the `cargo` (in `bin/cargo`) that a
+      #   member's units the workspace wrapper runs on get as `CARGO`
+      #   (mkMetadataCargo; `variants.<v>.wrapperConfig.cargoMetadata`)
       # sources.removed."<key>" = [ { step; paths; } ... ]: what each
       #   `sources` step (or `predictSources`) left out of the view of
       #   that key, the paths relative to the root (sourceViews.pipeline),
@@ -181,6 +184,7 @@ rec {
       workspaceTargets = sources.workspaceTargets or { };
       workspaceTestTargets = sources.workspaceTestTargets or { };
       wrapperConfig = sources.wrapperConfig or { };
+      wrapperCargo = sources.wrapperCargo or { };
       predicted = sources.predicted or { };
       removed = sources.removed or { };
       crates = sources.crates or { };
@@ -228,6 +232,7 @@ rec {
             workspaceTestTargets = lib.mapAttrs (_: lib.attrNames) workspaceTestTargets;
           }
           // lib.optionalAttrs (wrapperConfig != { }) { wrapperConfig = lib.attrNames wrapperConfig; }
+          // lib.optionalAttrs (wrapperCargo != { }) { wrapperCargo = lib.attrNames wrapperCargo; }
           // lib.optionalAttrs (removed != { }) { inherit removed; }
         )
       );
@@ -309,6 +314,7 @@ rec {
         ) workspaceTestTargets
         // lib.mapAttrs (_: p: p.value) predicted
         // lib.mapAttrs' (d: v: lib.nameValuePair "wrapper-config:${d}" v) wrapperConfig
+        // lib.mapAttrs' (d: v: lib.nameValuePair "wrapper-cargo:${d}" v) wrapperCargo
         // lib.mapAttrs' (id: v: lib.nameValuePair "crate:${id}" v) crates
         // {
           "empty-dir" = emptyDir;

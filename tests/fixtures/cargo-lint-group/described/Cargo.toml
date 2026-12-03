@@ -1,0 +1,13 @@
+[package]
+name = "described"
+version.workspace = true
+edition.workspace = true
+description = "A member with every field cargo_common_metadata asks for"
+license = "MIT"
+repository = "https://example.invalid/described"
+keywords = ["fixture"]
+categories = ["development-tools"]
+readme = "README.md"
+
+[lints]
+workspace = true

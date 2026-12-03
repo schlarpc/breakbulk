@@ -327,7 +327,15 @@ Its [`wrapperConfig`](options/workspaces.md#workspacesnamevariantsnamewrappercon
 gives each member's units `CLIPPY_CONF_DIR` in a tree of the
 `.clippy.toml` and `clippy.toml` files of its directory and its parents
 up to the repository root, and keeps the workspace's `Cargo.toml` in
-every view, which clippy's `lint_groups_priority` reads.
+every view, which clippy's `lint_groups_priority` reads. Its
+[`wrapperConfig.cargoMetadata`](options/workspaces.md#workspacesnamevariantsnamewrapperconfigcargometadata)
+gives `cargo metadata` to the members whose
+effective `[lints.clippy]` or `args` turn on a lint of clippy's `cargo`
+group (`clippy::cargo`, `cargo_common_metadata`,
+`multiple_crate_versions`, `negative_feature_names`,
+`redundant_feature_names`, `wildcard_dependencies`), as Cargo and clippy
+order them; set it to `true` when a crate turns the group on in its
+source (`#![warn(clippy::cargo)]`) or through rustflags.
 `target.<triple>.variants.<name>.check` builds every unit and is in
 `repo.checks`.
 

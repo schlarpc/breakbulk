@@ -2174,6 +2174,42 @@ submodule
 *Declared by:*
  - [lib/modules/workspaces\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/workspaces.nix)
 
+## `workspaces.<name>.variants.<name>.wrapperConfig.cargoMetadata`
+
+Which members’ wrapped units run ` cargo metadata ` for the
+whole workspace, as clippy’s ` cargo ` lint group does
+through ` $CARGO `: ` true ` for every member, or a function
+of a member’s ` { name; dir; lints; } ` (` lints `: its
+effective ` [lints] ` table, the workspace’s
+` [workspace.lints] ` when it has ` workspace = true `)\.
+Those units get a ` CARGO ` that answers
+` cargo metadata --format-version 1 `, with and without
+` --no-deps `, from the workspace’s metadata computed once
+(as Cargo prints it from the planning skeleton), and runs
+the toolchain’s ` cargo ` for anything else\. A source view
+holds too little of the workspace for Cargo to load it\.
+Every edit to a manifest or the lockfile then rebuilds
+those units, so only the members that need it should
+have it\.
+
+*Type:*
+boolean or function that evaluates to a(n) boolean
+
+*Default:*
+
+```nix
+false
+```
+
+*Example:*
+
+```nix
+{ name, lints, ... }: (lints.clippy or { }) ? cargo
+```
+
+*Declared by:*
+ - [lib/modules/workspaces\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/workspaces.nix)
+
 ## `workspaces.<name>.variants.<name>.wrapperConfig.dirVar`
 
 The variable that gives the wrapper’s units their

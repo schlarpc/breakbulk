@@ -27,6 +27,7 @@
 #   breakbulk.mkPlan pkgs { ... }         the plan derivation (lib/plan.nix)
 #   breakbulk.mkCargoEnv pkgs { ... }     the dev shell's cargo-env.json (lib/plan.nix)
 #   breakbulk.mkBuildTarget pkgs { ... }  the project's build.target (lib/plan.nix)
+#   breakbulk.mkMetadataCargo pkgs { ... }  a `cargo` answering `cargo metadata` (lib/plan.nix)
 # The module-system entry point:
 #   breakbulk.mkRepository { pkgs; root; modules; }  (lib/repository.nix)
 #   breakbulk.modules           the option declarations (lib/modules)
@@ -252,6 +253,7 @@ let
   inherit (import ./plan.nix { inherit lib toolchainFacts util; })
     mkPlan
     mkCargoEnv
+    mkMetadataCargo
     mkBuildTarget
     ;
 
@@ -274,6 +276,7 @@ let
       defaultTools
       mkPlan
       mkCargoEnv
+      mkMetadataCargo
       testRuns
       testApps
       dynamic
@@ -326,6 +329,7 @@ let
       defaultTools
       mkPlan
       mkCargoEnv
+      mkMetadataCargo
       mkBuildTarget
       dynamic
       checkGroups

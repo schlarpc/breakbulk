@@ -15,7 +15,7 @@ Use it when a new Cargo or rustc release lands, when a check fails after a toolc
 - **Pinned by**: tests that fail if the assumption changes. Flake checks (`nix flake check`, names as in `checks.<system>`) run real Cargo or rustc. Rust tests (`nix develop -c cargo test`, names as `module::tests::name`) check breakbulk's own copy of a rule against hand-written input; they do not run Cargo, so they pin the copy, not the assumption. An entry counts as pinned only when a flake check would fail.
 - **If it changes**: what goes wrong, and whether anything fails loudly.
 
-Status of the 94 entries: 94 pinned; [Gaps](#gaps) lists none. A check (`docs-assumptions-summary`) holds the summary table and these counts to the entries.
+Status of the 95 entries: 95 pinned; [Gaps](#gaps) lists none. A check (`docs-assumptions-summary`) holds the summary table and these counts to the entries.
 
 ## Summary
 
@@ -38,6 +38,7 @@ Status of the 94 entries: 94 pinned; [Gaps](#gaps) lists none. A check (`docs-as
 | [T15](#t15-test-units-are-told-by-target-kind) | Test units are told by target kind | yes |
 | [T16](#t16-rustc-wrappers-and-the-files-beside-a-crate) | Rustc wrappers and the files beside a crate | yes |
 | [T17](#t17-cargo-docs-rustdoc-commands) | `cargo doc`'s rustdoc commands | yes |
+| [T18](#t18-clippys-cargo-lint-group-runs-cargo-metadata) | Clippy's `cargo` lint group runs `cargo metadata` | yes |
 | [S1](#s1-sentinel-placement-and-shapes) | Sentinel placement and shapes | yes |
 | [S2](#s2-sentinels-change-no-unit-identity) | Sentinels change no unit identity | yes |
 | [S3](#s3-link-arg-kinds-cargo-accepts-per-package) | Link-arg kinds Cargo accepts per package | yes |
@@ -238,7 +239,7 @@ Status of the 94 entries: 94 pinned; [Gaps](#gaps) lists none. A check (`docs-as
 ### T14. The clippy chain
 
 - **Assumption.** With `RUSTC_WORKSPACE_WRAPPER=clippy-driver`, Cargo starts `wrapper clippy-driver rustc …` for workspace members only, and passes `CLIPPY_ARGS` (each argument followed by `__CLIPPY_HACKERY__`) to every process. Clippy-driver looks for its config from `CLIPPY_CONF_DIR` (else `CARGO_MANIFEST_DIR`), canonicalized (so the directory must exist), walking up and taking the first directory with `.clippy.toml` or `clippy.toml` (`.clippy.toml` first), with no merging. It reads nothing else there: the `Cargo.toml` it reads (`lint_groups_priority`) is the working directory's, and the MSRV comes from `CARGO_PKG_RUST_VERSION`.
-- **Where.** `lib/variants.nix`: `clippy` (the preset); `crates/breakbulk-plan/src/trace.rs`: `run`, `check_wrappers`; `graph.rs`: `compile_unit` (keeps `wrapperEnv`, `CLIPPY_ARGS`, on the workspace wrapper's units only); `crates/breakbulk-instantiate/src/lib.rs`: `wrapper_config_dir` (`CLIPPY_CONF_DIR`); `lib/source-views.nix`: `wrapperConfigTree`.
+- **Where.** `lib/variants.nix`: `clippy` (the preset); `crates/breakbulk-plan/src/trace.rs`: `run`, `check_wrappers`; `graph.rs`: `compile_unit` (keeps `wrapperEnv`, `CLIPPY_ARGS`, on the workspace wrapper's units only); `crates/breakbulk-instantiate/src/lib.rs`: `wrapper_env` (`CLIPPY_CONF_DIR`); `lib/source-views.nix`: `wrapperConfigTree`.
 - **Upstream.** cargo `src/util/rustc.rs` (workspace wrapper for members); `cargo clippy`'s driver protocol; clippy `clippy_config/src/conf.rs`: `load_conf_file`, `src/driver.rs`: `track_files`, `clippy_lints/src/cargo/lint_groups_priority.rs`.
 - **Holds for.** 1.99.
 - **Pinned by.** `products-variants` (dependencies shared between check and clippy, members not); `products-variants-clippy-strict` (a lint argument fails the member); `products-variants-clippy-conf` (a root and a member's own `clippy.toml`).
@@ -270,6 +271,15 @@ Status of the 94 entries: 94 pinned; [Gaps](#gaps) lists none. A check (`docs-as
 - **Holds for.** 1.99.
 - **Pinned by.** `products-docs`: the docs of the `docs` fixture (members that link to each other, a proc macro, a trait implemented in another crate, a registry dependency, a build script's cfg and env) are byte-identical to plain `cargo doc`'s, with and without `--no-deps`, and every unit of the doc plan is shared with the check variant's build plan. Every doc plan fails when a traced rustdoc has no `-o`.
 - **If it changes.** A doc plan without `-o` fails planning loudly. A proc macro's docs in another folder, or a crate documented before what it links to, give other files or broken links; `products-docs` fails.
+
+### T18. Clippy's `cargo` lint group runs `cargo metadata`
+
+- **Assumption.** For each crate, clippy runs `$CARGO metadata --format-version 1 --no-deps` in the compile's working directory when any of `cargo_common_metadata`, `negative_feature_names`, `redundant_feature_names` and `wildcard_dependencies` is not allowed for the crate, and `$CARGO metadata --format-version 1` when `multiple_crate_versions` is not; it runs `cargo` from `PATH` when `CARGO` is unset. It reads only the JSON on standard output, and none of the paths in it. When the command fails, it reports `could not read cargo metadata: …` as each of those lints, at the lint's level. Cargo passes a `[lints]` table to rustc ordered by priority, then by name descending, so at equal priority the `cargo` group comes after its lints and wins; clippy's own arguments come after Cargo's.
+- **Where.** `lib/variants.nix`: `clippyRunsCargoMetadata`, `clippy` (the preset's `wrapperConfig.cargoMetadata`); `lib/plan.nix`: `mkMetadataCargo`; `lib/workspace.nix`: `wrapperCargo`; `crates/breakbulk-instantiate/src/lib.rs`: `wrapper_env` (`CARGO`); `crates/breakbulk-unit/src/compile.rs`: `cargo_metadata_hint`.
+- **Upstream.** clippy master as of December 2026, `clippy_lints/src/cargo/mod.rs` (`Cargo::check_crate`: `MetadataCommand::new().no_deps().exec()` for `NO_DEPS_LINTS`, `MetadataCommand::new().exec()` for `WITH_DEPS_LINTS`, `span_lint` of the error otherwise), `common_metadata.rs`, `feature_name.rs`, `wildcard_dependencies.rs`, `multiple_crate_versions.rs` (names, versions, features, metadata fields, dependency requirements and the resolve; no paths); cargo_metadata 0.23.0 `src/lib.rs` (`MetadataCommand::cargo_command`: `$CARGO` else `cargo`, then `metadata --format-version 1` and `--no-deps`; `exec`: the first stdout line that starts with `{`); cargo master `src/workspace/parser/mod.rs` (`lints_to_rustflags`: sorted by `(priority, Reverse(name))`). Checked for this page.
+- **Holds for.** 1.99.
+- **Pinned by.** `products-variants-clippy-cargo-group`: a member whose `[workspace.lints]` deny the group fails naming another member's missing description, and a member that denies the dependency graph's lints passes, both as under plain `cargo clippy`; without `cargoMetadata` the member fails with the hint; the lint and argument orders. Rust: `compile::tests::cargo_metadata_failure_names_the_option`, `tests::wrapper_units_get_the_metadata_cargo` (instantiate).
+- **If it changes.** Clippy asking Cargo with other arguments reaches the real `cargo`, which cannot load the workspace from the unit's view: the unit reports `could not read cargo metadata`, with the hint, and `products-variants-clippy-cargo-group` fails.
 
 ## Sentinels and the placement of build-script output
 

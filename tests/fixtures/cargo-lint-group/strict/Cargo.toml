@@ -1,0 +1,9 @@
+[package]
+name = "strict"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints.clippy]
+multiple_crate_versions = "deny"
+wildcard_dependencies = "deny"

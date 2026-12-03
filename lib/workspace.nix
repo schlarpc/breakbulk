@@ -76,6 +76,7 @@
   defaultTools,
   mkPlan,
   mkCargoEnv,
+  mkMetadataCargo,
   testRuns,
   testApps,
   dynamic,
@@ -516,6 +517,43 @@ let
         )
       );
 
+  # With a workspace wrapper whose `wrapperConfig.cargoMetadata` selects
+  # members: the `cargo` that answers `cargo metadata` for this workspace,
+  # by the directory of each selected member (instantiate's
+  # `sources.wrapperCargo`).
+  wrapperCargo =
+    let
+      select = wrapperConfig.cargoMetadata or false;
+      readToml = dir: builtins.fromTOML (builtins.readFile (root + "/${util.joinRel dir "Cargo.toml"}"));
+      wsLints = ((readToml wsDir).workspace or { }).lints or { };
+      lintsOf =
+        m:
+        let
+          own = m.lints or { };
+        in
+        if own.workspace or false then wsLints else own;
+      selected = lib.filterAttrs (
+        name: v:
+        if builtins.isBool select then
+          select
+        else
+          select {
+            inherit name;
+            inherit (v) dir;
+            lints = lintsOf (readToml v.dir);
+          }
+      ) views;
+      cargo = mkMetadataCargo pkgs {
+        skeleton = skel;
+        vendor = vendored;
+        inherit wsDir;
+        inherit (toolchain) cargo rustc;
+      };
+    in
+    lib.optionalAttrs (rustcWorkspaceWrapper != null) (
+      lib.mapAttrs' (_: v: lib.nameValuePair v.dir cargo) selected
+    );
+
   # The package directory of each test binary's run view, by package name
   # and `<kind>/<name>`, or null when the run reads its package's test
   # view. Test runs use it as their working directory and runtime
@@ -832,6 +870,7 @@ let
         predicted = predictedFor kind;
         inherit (viewsFor kind) removed;
         wrapperConfig = wrapperConfigTrees;
+        inherit wrapperCargo;
       }
       # The build and doc plans have no test units; the bench plan's
       # benches and harnesses in bench mode are.

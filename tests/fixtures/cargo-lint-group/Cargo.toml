@@ -1,0 +1,14 @@
+# Clippy's `cargo` lint group runs `cargo metadata` over the whole
+# workspace: `described` takes this group, and fails because `plain`, the
+# other member, has no description; `strict` turns on the lints that read
+# the dependency graph, and passes; `plain` turns on none.
+[workspace]
+resolver = "2"
+members = ["described", "plain", "strict"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[workspace.lints.clippy]
+cargo = { level = "deny", priority = -1 }

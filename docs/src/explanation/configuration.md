@@ -598,6 +598,20 @@ at the repository root, above the workspace, works with no setup.
 
 A `CLIPPY_CONF_DIR` you set in a package's `env` replaces breakbulk's.
 
+Clippy's `cargo` lint group (`clippy::cargo`, `cargo_common_metadata`,
+`multiple_crate_versions`, `negative_feature_names`,
+`redundant_feature_names`, `wildcard_dependencies`) runs `cargo
+metadata` over the whole workspace, which Cargo cannot load from a
+unit's view. The members whose `[lints.clippy]` or clippy `args` turn
+the group on get a `CARGO` that answers it from the workspace's
+metadata, computed once from the planning skeleton
+([`wrapperConfig.cargoMetadata`](../reference/options/workspaces.md#workspacesnamevariantsnamewrapperconfigcargometadata)).
+Their clippy units then rebuild on an edit to any manifest or the
+lockfile, as the lints' results can change with it; the other members'
+do not. A crate that turns the group on in its source
+(`#![warn(clippy::cargo)]`) is not seen: its clippy unit fails with
+`could not read cargo metadata` and a hint to set `cargoMetadata = true`.
+
 A variant has one mode, `build` or `check`, the Cargo command its plans
 trace. A tool is a preset over the general options:
 [`breakbulk.variants.clippy`](../reference/presets.md#clippy) is a check

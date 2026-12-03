@@ -196,6 +196,51 @@
           --out $out/plan.json
       '';
 
+  # A `cargo` that answers `cargo metadata --format-version 1`, with or
+  # without `--no-deps`, for one workspace, and runs the toolchain's
+  # `cargo` for anything else: the `CARGO` of the units a workspace
+  # wrapper that runs `cargo metadata` runs on (clippy's `cargo` lint group,
+  # through cargo_metadata's `MetadataCommand`, which takes `$CARGO` and
+  # passes exactly these arguments; `wrapperConfig.cargoMetadata`). Cargo
+  # cannot load the workspace from a unit's source view, which holds one
+  # member, and a view with every member's manifest and targets would
+  # rebuild every unit it is given on any edit to them; this runs Cargo
+  # once, over the planning skeleton and the vendor directory, which have
+  # everything `cargo metadata` reads. The paths in it are the skeleton's,
+  # which clippy's lints do not read.
+  #
+  #   breakbulk.mkMetadataCargo pkgs { skeleton; wsDir; vendor; cargo; rustc; }
+  #   "''${drv}/bin/cargo"
+  mkMetadataCargo =
+    pkgs:
+    {
+      skeleton,
+      wsDir ? "",
+      vendor,
+      cargo,
+      rustc,
+      name ? "breakbulk-metadata-cargo",
+    }:
+    pkgs.runCommand name { } ''
+      cp -r --no-preserve=mode ${skeleton} "$NIX_BUILD_TOP/skeleton"
+      cd "$NIX_BUILD_TOP/skeleton"/${lib.escapeShellArg wsDir}
+      export HOME="$NIX_BUILD_TOP/home" CARGO_HOME=${vendor.cargoHome} RUSTC=${rustc}/bin/rustc
+      mkdir -p $out/bin
+      ${cargo}/bin/cargo metadata --format-version 1 --frozen --no-deps > $out/metadata-no-deps.json
+      ${cargo}/bin/cargo metadata --format-version 1 --frozen > $out/metadata.json
+      cat > $out/bin/cargo <<EOF
+      #!${pkgs.runtimeShell}
+      if [ "\$#" = 3 ] || { [ "\$#" = 4 ] && [ "\$4" = --no-deps ]; }; then
+        if [ "\$1 \$2 \$3" = "metadata --format-version 1" ]; then
+          exec ${pkgs.coreutils}/bin/cat $out/metadata\''${4:+-no-deps}.json
+        fi
+      fi
+      exec ${cargo}/bin/cargo "\$@"
+      EOF
+      chmod +x $out/bin/cargo
+      exit 0
+    '';
+
   # The dev shell's `cargo-env.json`: the native toolchain spec as Cargo
   # environment configuration, as the planner passes it with `--config`
   # (crates/breakbulk-plan/src/spec.rs `CargoEnv`), and

@@ -412,6 +412,25 @@ let
         });
       }
     ];
+    # Clippy's `cargo` lint group, whose `cargo metadata` the units get
+    # from the workspace's metadata cargo (`strict`: with the dependency
+    # graph), predicted for every member. `cargo_common_metadata` is a
+    # warning here, so `described`'s clippy units build.
+    cargo-lint-group = mkRepo "cargo-lint-group" [
+      {
+        workspaces.main = {
+          imports = [
+            (breakbulk.variants.clippy {
+              args = [
+                "-W"
+                "clippy::cargo_common_metadata"
+              ];
+            })
+          ];
+          memberDefaults.predictSources.enable = true;
+        };
+      }
+    ];
     # A git source whose crates come from two inheriting workspaces, as
     # tests/git-multi-workspace builds it.
     git-multi-workspace = breakbulk.mkRepository {

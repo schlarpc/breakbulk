@@ -159,6 +159,16 @@
 #                    predicted views and without; the same conflict in a
 #                    member's own `[lints]` passes; plain `cargo clippy`
 #                    does the same on both
+#   variants-clippy-cargo-group   clippy's `cargo` lint group, which runs
+#                    `cargo metadata` over the workspace: `described`
+#                    (the group, from `[workspace.lints]`) fails naming
+#                    the other member's missing description, `strict`
+#                    (the dependency graph's lints) passes, as under
+#                    plain `cargo clippy`; an edit to `described`'s
+#                    manifest changes `strict`'s clippy unit but not
+#                    `plain`'s, which turns on none; without
+#                    `cargoMetadata` the failure names the option; which
+#                    lints and arguments turn the group on
 #   port-from-crane  the worked example of the porting how-to, its module
 #                    read from the page: a host workspace, a wasm component
 #                    workspace (built on wasm32, tested natively) and a
@@ -2446,6 +2456,120 @@ in
         (cd fixture/inherited && ! cargo clippy --offline --locked --all-targets) 2>&1 | tee inherited.log
         grep -qF ${lib.escapeShellArg message} inherited.log
         (cd fixture/own && cargo clippy --offline --locked --all-targets)
+        touch $out
+      '';
+
+  variants-clippy-cargo-group =
+    let
+      src = fixtures + "/cargo-lint-group";
+      repoAt =
+        root: variant:
+        mkRepo root [
+          { workspaces.main.imports = [ (breakbulk.variants.clippy { inherit variant; }) ]; }
+        ];
+      repo = repoAt src { };
+      # A comment in `described`'s manifest, which `cargo metadata` reads.
+      commented = repoAt (edited "cargo-lint-group" "echo '# edited' >> described/Cargo.toml") { };
+      without = repoAt src { wrapperConfig.cargoMetadata = false; };
+      clippyUnits = r: unitsOf r "clippy" "build";
+      changed = lib.attrNames (
+        lib.filterAttrs (n: d: (drvsOf commented "clippy" "build").${n} or null != d) (
+          drvsOf repo "clippy" "build"
+        )
+      );
+      runs = lints: args: breakbulk.variants.clippyRunsCargoMetadata { inherit lints args; };
+      allowAll = lib.genAttrs [
+        "cargo_common_metadata"
+        "multiple_crate_versions"
+        "negative_feature_names"
+        "redundant_feature_names"
+        "wildcard_dependencies"
+      ] (_: "allow");
+      cases = {
+        none = !runs { } [ ];
+        argsLint = runs { } [
+          "-D"
+          "clippy::wildcard_dependencies"
+        ];
+        argsJoined = runs { } [ "-Wclippy::cargo" ];
+        argsLong = runs { } [ "--warn=clippy::multiple-crate-versions" ];
+        argsOther =
+          !runs { } [
+            "-D"
+            "warnings"
+          ];
+        argsAllowedAfter =
+          !runs { clippy.cargo = "warn"; } [
+            "-A"
+            "clippy::cargo"
+          ];
+        # At equal priority Cargo passes the group after its lints.
+        groupLast = runs {
+          clippy = allowAll // {
+            cargo = "warn";
+          };
+        } [ ];
+        groupBelow =
+          !runs {
+            clippy = allowAll // {
+              cargo = {
+                level = "warn";
+                priority = -1;
+              };
+            };
+          } [ ];
+        dashed = runs { clippy.wildcard-dependencies = "deny"; } [ ];
+      };
+      failing = lib.attrNames (lib.filterAttrs (_: ok: !ok) cases);
+    in
+    assert lib.assertMsg (
+      failing == [ ]
+    ) "variants-clippy-cargo-group: clippyRunsCargoMetadata wrong for ${toString failing}";
+    assert lib.assertMsg
+      (
+        changed == [
+          "described-0.1.0-lib"
+          "strict-0.1.0-lib"
+        ]
+      )
+      "variants-clippy-cargo-group: clippy units changed by a described manifest edit: ${builtins.toJSON changed}";
+    pkgs.runCommand "variants-clippy-cargo-group"
+      {
+        described = expectFailure "described-clippy" (clippyUnits repo)."described-0.1.0-lib" [
+          "package `plain` is missing `package.description` metadata"
+        ];
+        unanswered = expectFailure "described-clippy-without" (clippyUnits without)."described-0.1.0-lib" [
+          "could not read cargo metadata"
+          "wrapperConfig.cargoMetadata"
+        ];
+        passing = [
+          (clippyUnits repo)."strict-0.1.0-lib"
+          (clippyUnits repo)."plain-0.1.0-lib"
+        ];
+        nativeBuildInputs = [
+          pkgs.cargo
+          pkgs.clippy
+          pkgs.rustc
+        ];
+      }
+      ''
+        if grep -q 'could not read cargo metadata' $described/log; then
+          echo "described's clippy unit could not read cargo metadata" >&2
+          exit 1
+        fi
+        # The manifests Cargo names are not the view's to keep.
+        if grep -q 'predictSources.keep' $unanswered/log; then
+          echo "the cargo metadata failure got a view hint" >&2
+          exit 1
+        fi
+        export CARGO_HOME=$TMPDIR/cargo-home
+        cp -r --no-preserve=mode ${src} fixture
+        cd fixture
+        # Plain `cargo clippy` over the same tree: fails on `described`
+        # naming `plain`, passes on the others.
+        (! cargo clippy --offline --locked -p described) 2>&1 | tee described.log
+        grep -qF 'package `plain` is missing `package.description` metadata' described.log
+        cargo clippy --offline --locked -p strict -p plain
         touch $out
       '';
 

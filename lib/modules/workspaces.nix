@@ -260,11 +260,12 @@ let
             || (
               config.wrapperEnv == { }
               &&
-                config.wrapperConfig == {
+                removeAttrs config.wrapperConfig [ "cargoMetadata" ] == {
                   search = [ ];
                   dirVar = null;
                   workingDirFiles = [ ];
                 }
+              && config.wrapperConfig.cargoMetadata == false
             );
           message = "breakbulk: ${at}: `wrapperEnv` and `wrapperConfig` apply to the units the workspace wrapper runs on, and `rustcWorkspaceWrapper` is not set${bt.setIn options.wrapperEnv}${bt.setIn options.wrapperConfig}";
         }
@@ -460,6 +461,28 @@ let
                   it, which every source view (predicted ones included)
                   then holds. Clippy reads the workspace's `Cargo.toml`
                   there for its `[lints]` checks.
+                '';
+              };
+              cargoMetadata = mkOption {
+                type = types.either types.bool (types.functionTo types.bool);
+                default = false;
+                example = lib.literalExpression "{ name, lints, ... }: (lints.clippy or { }) ? cargo";
+                description = ''
+                  Which members' wrapped units run `cargo metadata` for the
+                  whole workspace, as clippy's `cargo` lint group does
+                  through `$CARGO`: `true` for every member, or a function
+                  of a member's `{ name; dir; lints; }` (`lints`: its
+                  effective `[lints]` table, the workspace's
+                  `[workspace.lints]` when it has `workspace = true`).
+                  Those units get a `CARGO` that answers
+                  `cargo metadata --format-version 1`, with and without
+                  `--no-deps`, from the workspace's metadata computed once
+                  (as Cargo prints it from the planning skeleton), and runs
+                  the toolchain's `cargo` for anything else. A source view
+                  holds too little of the workspace for Cargo to load it.
+                  Every edit to a manifest or the lockfile then rebuilds
+                  those units, so only the members that need it should
+                  have it.
                 '';
               };
             };
