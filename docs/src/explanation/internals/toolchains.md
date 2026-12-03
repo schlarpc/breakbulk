@@ -87,6 +87,7 @@ targets.x86_64-pc-windows-msvc.preset = breakbulk.presets.windows {
     manifestVersion = 17; crt = "14.44.17.14"; sdk = "10.0.26100";
     arches = [ "x86_64" "aarch64" ];  # one download can serve both; the hash depends on the set
     channelManifest = null;           # optional: pin Microsoft's channel manifest too
+    xwin = breakbulk.xwinSdk.xwinFor pkgs;  # the default: nixpkgs' xwin, or a newer release
     hash = "sha256-…";
   };
   crtStatic = true;

@@ -123,6 +123,10 @@
         // {
           direnvrc = import ./lib/direnvrc.nix pkgs;
         }
+        # The xwin `xwinSdk` runs, for `nix run …#xwin -- list`.
+        // {
+          xwin = self.lib.xwinSdk.xwinFor pkgs;
+        }
       );
 
       devShells = forAllSystems (pkgs: {

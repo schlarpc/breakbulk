@@ -165,17 +165,7 @@ let
 
   msvc =
     let
-      sdk = breakbulk.xwinSdk {
-        pkgs = xwinPkgs;
-        manifestVersion = 17;
-        crt = "14.44.17.14";
-        sdk = "10.0.26100";
-        arches = [
-          "x86_64"
-          "aarch64"
-        ];
-        hash = "sha256-22dqk0tKSbC4bnfsnhhsG0aEJfUHb3JJNL3TnZGFVa0=";
-      };
+      sdk = import ./msvc-sdk.nix { inherit breakbulk xwinPkgs; };
     in
     {
       msvc-sdk = pkgs.runCommand "msvc-sdk-layout" { } ''
