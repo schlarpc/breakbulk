@@ -516,10 +516,10 @@ print("true" if r["importFromDerivation"] else "false", " ".join(n for k, n in n
   done
 done
 
-# `nix log` of each of doctests' repo.checks, in both modes as the batch
-# built them, prints its output: a test run's own, and a doctest check's,
-# which links the doctest derivation through its wrapper, the doctests'
-# (`rootShape` in lib/instantiate.nix).
+# `nix log` of each test run and doctest of doctests' repo.checks, in both
+# modes as the batch built them, prints its output: a test run's own, and
+# a doctest check's, which links the doctest derivation through its
+# wrapper, the doctests' (`rootShape` in lib/instantiate.nix).
 case " ${fixtures[*]} " in
   *" doctests "*)
     for mode in dynamic ifd; do
@@ -527,10 +527,11 @@ case " ${fixtures[*]} " in
       modeArgs=(--arg mode "\"$mode\"")
       [ "$mode" = ifd ] && modeArgs+=(--arg ca true)
       mapfile -t checkDrvs < <(nixm eval --json -f "$REPO/tests/dynamic" "${modeArgs[@]}" repos.doctests.checks \
-        --apply 'cs: builtins.mapAttrs (_: d: d.drvPath) cs' | python3 -c '
-import json, sys
+        --apply 'cs: builtins.mapAttrs (_: d: { drv = d.drvPath; group = d.breakbulkCheckGroup or false; }) cs' | python3 -c '
+import json, re, sys
 for n, d in sorted(json.load(sys.stdin).items()):
-    print(n, d)
+    if not d["group"] and re.search(r"/(test|bench)/|/doctest$", n):
+        print(n, d["drv"])
 ')
       doctestChecks=0
       for line in "${checkDrvs[@]}"; do
