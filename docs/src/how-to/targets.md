@@ -464,12 +464,16 @@ pass it to the `windows` preset:
 
 ```nix
 let
+  pkgs = import nixpkgs {
+    inherit system;
+    config.allowUnfreePredicate = p: nixpkgs.lib.getName p == "xwin-sdk";
+  };
   sdk = breakbulk.lib.xwinSdk {
-    pkgs = import nixpkgs {
-      inherit system;
-      config.allowUnfreePredicate = p: nixpkgs.lib.getName p == "xwin-sdk";
+    inherit pkgs;
+    channelManifest = pkgs.fetchurl {
+      url = "https://download.visualstudio.microsoft.com/download/pr/95995f57-8355-4ff5-8d90-a7e1669fb3b3/a788dfa3e6f50a33f7dee8396fd40d2946c69a776c0cfa5208f56d461fd1a825/VisualStudio.17.Release.chman";
+      hash = "sha256-RKPn3ERIbJRavcH66X5+It5NBegPA7AOkwK6S3LD4OM=";
     };
-    manifestVersion = 17;
     crt = "14.44.17.14";
     sdk = "10.0.26100";
     arches = [ "x86_64" ];
@@ -482,22 +486,124 @@ modules = [{
 }];
 ```
 
-To fill in the versions and the hash:
+To fill in the manifest, the versions and the hash:
 
-1. `manifestVersion` is the Visual Studio major version whose channel
-   xwin reads; 17 is Visual Studio 2022.
-2. List what that channel offers:
+1. `channelManifest` is Microsoft's Visual Studio channel manifest, a
+   JSON file that names the package list of one Visual Studio release,
+   and so every file xwin downloads. The
+   link `https://aka.ms/vs/17/release/channel` always points at the
+   newest one for Visual Studio 2022 (major version 17); it moves with
+   every Visual Studio update. Find the file it points at now, and its
+   hash:
 
    ```sh
-   nix run nixpkgs#xwin -- --accept-license --manifest-version 17 list
+   curl -sI https://aka.ms/vs/17/release/channel | grep -i '^location'
+   nix store prefetch-file <that URL>
    ```
 
-   The CRT version is in the `Microsoft.VC.<version>.CRT…` package names
-   (`14.44.17.14`), the SDK version in the `Win11SDK_<version>…` names
-   (`10.0.26100`). Running this accepts Microsoft's license, as calling
+   Put both in the `fetchurl`. Without `channelManifest`, xwin reads the
+   moving link instead (`manifestVersion`, default 17, picks the Visual
+   Studio version). The build then fails with a hash mismatch when
+   Microsoft updates a package, until you update `hash`.
+2. List the CRT and SDK that the manifest has:
+
+   ```sh
+   nix run --inputs-from . breakbulk#xwin -- --accept-license \
+     --manifest "$(nix store prefetch-file --json <URL> | jq -r .storePath)" list
+   ```
+
+   This is the xwin that `xwinSdk` runs. `list` shows the files of the
+   newest CRT and SDK. The CRT version is in the `Microsoft.VC.<version>.CRT…`
+   names (`14.44.17.14`), the SDK version in the `Win11SDK_<version>…`
+   names (`10.0.26100`). Add `--crt-version` and `--sdk-version` to check
+   an older pair. Running this accepts Microsoft's license, as calling
    `xwinSdk` does.
 3. Build once with `hash = nixpkgs.lib.fakeHash`. The error prints the
    real hash; put it in place of `fakeHash`.
+
+### When xwin fails
+
+`list` or the build can fail with an error such as
+`unable to find x86_64 headers for Win11SDK_10.0.26100`. This usually
+means that Microsoft changed the layout of its manifest and your xwin is
+too old for it. `xwinSdk` runs a recent xwin by default
+(`breakbulk.lib.xwinSdk.xwinFor pkgs`: nixpkgs' xwin, or a newer
+release when nixpkgs' is older than `breakbulk.lib.xwinSdk.minXwin`).
+Do these in order:
+
+1. Make sure that you ran `list` with `breakbulk#xwin`, the xwin that
+   `xwinSdk` runs. An older xwin, for example `nixpkgs#xwin`, can fail
+   where `breakbulk#xwin` works.
+2. If a `channelManifest` worked before, keep it instead of the newest
+   one.
+3. Pick an older SDK with `--sdk-version` in `list`, and give the same
+   version as `sdk`.
+4. Use a newer xwin: pass it as `xwin`.
+
+   ```nix
+   sdk = breakbulk.lib.xwinSdk {
+     inherit pkgs;
+     xwin = pkgs.xwin.overrideAttrs (finalAttrs: _: {
+       version = "…";
+       src = pkgs.fetchFromGitHub {
+         owner = "Jake-Shadle";
+         repo = "xwin";
+         tag = finalAttrs.version;
+         hash = "…";
+       };
+       cargoHash = "…";
+     });
+     # …
+   };
+   ```
+
+   A different xwin can put different files in the splat, so `hash`
+   can change.
+
+### An SDK you already have
+
+The `windows` preset reads only two attributes of `sdk`, so it can also
+be an attribute set that you make from a splat you already have (an
+`xwin splat` output, or a directory with the same headers and
+libraries):
+
+- `includeDirs`: a list of include directories, passed to `clang-cl` as
+  `-imsvc`, to bindgen as `-isystem`, and as `INCLUDE` and `RCFLAGS`.
+- `libDirs.<arch>`: for each architecture, a list of library
+  directories, passed to rustc as `-Lnative` and as `LIB`. `<arch>` is
+  xwin's name: `x86_64`, `x86` (for `i686`), `aarch64` and `aarch`
+  (for `thumbv7a`). The target's
+  [`xwinArch`](../reference/options/targets.md#targetsnametraits) trait
+  picks the entry.
+
+Give them as strings that contain the store path, so the build depends
+on it. For an `xwin splat` output:
+
+```nix
+let
+  splat = …;  # a derivation whose output is the splat
+in
+breakbulk.lib.presets.windows {
+  sdk = {
+    includeDirs = map (d: "${splat}/${d}") [
+      "crt/include"
+      "sdk/include/ucrt"
+      "sdk/include/um"
+      "sdk/include/shared"
+      "sdk/include/winrt"
+      "sdk/include/cppwinrt"
+    ];
+    libDirs.x86_64 = map (d: "${splat}/${d}/x86_64") [
+      "crt/lib"
+      "sdk/lib/um"
+      "sdk/lib/ucrt"
+    ];
+  };
+}
+```
+
+`extraSdks` takes more sets of the same form (with `libDirs` as a list
+for this target's architecture), for example a driver kit.
 
 Tests run under wine. See [Targets and
 toolchains](../explanation/targets.md#windows-msvc) for what the preset
