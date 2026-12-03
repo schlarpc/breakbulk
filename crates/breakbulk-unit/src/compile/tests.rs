@@ -489,3 +489,13 @@ fn rustc_failure_names_the_crate() {
     let e = run_rustc(&inv, "x", &|_| Vec::new()).unwrap_err();
     assert!(e.0.contains("signal: 11"), "{e}");
 }
+
+#[test]
+fn cargo_metadata_failure_names_the_option() {
+    let printed = "error: could not read cargo metadata: `cargo metadata` exited with an error: \
+                   error: failed to load manifest for workspace member `/build/ws/b`";
+    let h = cargo_metadata_hint(printed).unwrap();
+    assert!(h.contains("wrapperConfig.cargoMetadata"), "{h}");
+    assert!(h.contains("`multiple_crate_versions`"), "{h}");
+    assert_eq!(cargo_metadata_hint("error: could not compile"), None);
+}

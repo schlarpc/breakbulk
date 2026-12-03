@@ -509,6 +509,24 @@ pub fn own_manifest(
     Some(m)
 }
 
+/// A hint for clippy's `cargo` lint group when the `cargo metadata` it
+/// runs fails (clippy_lints `cargo/mod.rs`, `Cargo::check_crate`, which
+/// reports the error as each of the group's lints). The failure itself
+/// names neither the group nor the option.
+pub fn cargo_metadata_hint(printed: &str) -> Option<String> {
+    printed.contains("could not read cargo metadata").then(|| {
+        "clippy's `cargo` lint group (`cargo_common_metadata`, `multiple_crate_versions`, \
+         `negative_feature_names`, `redundant_feature_names`, `wildcard_dependencies`) runs \
+         `cargo metadata` over the whole workspace, which this unit's source view cannot \
+         answer. breakbulk answers it for the members that \
+         `variants.<variant>.wrapperConfig.cargoMetadata` selects; `breakbulk.variants.clippy` \
+         selects those whose `[lints.clippy]` or clippy `args` turn the group on. Where it is \
+         turned on elsewhere (a `#![warn(clippy::cargo)]` attribute, rustflags, a package's \
+         `CLIPPY_ARGS`), set `cargoMetadata = true` on the variant, or allow those lints"
+            .to_owned()
+    })
+}
+
 /// The whole `compile` mode.
 pub fn compile(c: &RenderedCompile, outer: &Outer) -> Result<(), Error> {
     let dirs = WorkDirs::under(&outer.tmpdir());
@@ -522,17 +540,25 @@ pub fn compile(c: &RenderedCompile, outer: &Outer) -> Result<(), Error> {
     )?;
     fresh_dir(&dirs.out)?;
     run_rustc(&inv, &c.krate.name, &|text| {
-        let mut hints = view_hints::hints(
-            &c.package,
-            text,
-            c.hints.view.as_ref(),
-            &c.remap,
-            Path::new(&c.cwd),
-        );
+        // Cargo's error names the manifests it could not load, which the
+        // view leaves out by design: a view hint would point at `keep`.
+        let metadata = cargo_metadata_hint(text);
+        let mut hints = if metadata.is_some() {
+            Vec::new()
+        } else {
+            view_hints::hints(
+                &c.package,
+                text,
+                c.hints.view.as_ref(),
+                &c.remap,
+                Path::new(&c.cwd),
+            )
+        };
         hints.extend(repository_paths::hints(
             &c.package,
             &c.hints.repository_paths,
         ));
+        hints.extend(metadata);
         hints
     })?;
     collect_outputs(&c.outputs, &dirs.out, |o| outer.output(o))?;
