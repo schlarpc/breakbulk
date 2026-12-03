@@ -7,7 +7,9 @@
 # `tests/`, built from `CARGO_MANIFEST_DIR` in the library's view, which
 # leaves `tests/` out: its test run fails with the hint naming `sources.testsDir`.
 # `chosen-reads` reads `data.txt` in its own directory, which the checks'
-# `sources` function leaves out of its "build" view.
+# `sources` function leaves out of its "build" view. `link-reads` includes
+# `src/data.txt`, a symbolic link to `shared/data.txt`: in its view the
+# link dangles, and the hint names the `extraSources` string to add.
 [workspace]
 resolver = "2"
 members = ["crates/*"]

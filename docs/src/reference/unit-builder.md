@@ -349,6 +349,15 @@ the repository root, for each path that does not exist and is
   for the package's test units only. A path in the package directory
   that no step left out is missing from the repository too.
 
+A path that is a symbolic link of the view, or is under one, whose
+target is not there (a link in the package to a file outside it) gets
+the hint for the link's end instead, found by following the links in
+the sandbox: "`<link>` is a symbolic link to `<target>`", then the
+option as above, with the string it takes, relative to the package
+directory (`"../../CONTRIBUTORS"`). A link to a place outside the
+repository names
+[`sourceOverlay`](options/packages.md#packagesnamesourceoverlay).
+
 A build-script run that succeeds without a `rerun-if-changed` path it
 declared names the step the same way, or `extraSources`; in a predicted
 view, `predictSources.keep` or

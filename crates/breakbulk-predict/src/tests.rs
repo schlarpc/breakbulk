@@ -598,9 +598,13 @@ fn explain_reports_paths_and_fallbacks() {
     let v = View::new(&[
         ("c/Cargo.toml", ""),
         ("c/build.rs", "fn main() {}"),
-        ("c/src/lib.rs", "mod a;"),
+        (
+            "c/src/lib.rs",
+            "mod a; const N: &str = include_str!(\"N\");",
+        ),
         ("c/src/a.rs", ""),
     ]);
+    std::os::unix::fs::symlink("../../N", v.path().join("c/src/N")).unwrap();
     let spec = |key: &str, kind, root: &str| ViewSpec {
         key: key.into(),
         view: v.path().display().to_string(),
@@ -621,7 +625,8 @@ fn explain_reports_paths_and_fallbacks() {
     ]);
     assert_eq!(
         report,
-        "src:c#lib/c: predicted, 3 paths\n  c/Cargo.toml (kept)\n  c/src/a.rs\n  c/src/lib.rs\n\
+        "src:c#lib/c: predicted, 4 paths\n  c/Cargo.toml (kept)\n  c/src/N (a symbolic link to \
+         `../../N`, not in the view)\n  c/src/a.rs\n  c/src/lib.rs\n\
          src:c#run/custom-build/build-script-build: whole view\n  \
          c/build.rs: the build script prints no `rerun-if-changed` or `rerun-if-env-changed`, so Cargo treats the whole package as its input\n"
     );

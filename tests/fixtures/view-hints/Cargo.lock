@@ -19,6 +19,10 @@ name = "lib-to-tests"
 version = "0.1.0"
 
 [[package]]
+name = "link-reads"
+version = "0.1.0"
+
+[[package]]
 name = "run-reads"
 version = "0.1.0"
 

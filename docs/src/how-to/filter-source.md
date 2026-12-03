@@ -49,6 +49,27 @@ hint: `docs/partials/rules.html` is not in this unit's source view; if it is in 
 adds the path for the package's tests only. A message
 without a path gets no hint.
 
+### Symbolic links that point outside the package
+
+A symbolic link in the package directory is in the view, but what it
+points at is in the view only if something else puts it there. A link
+such as `crates/app/src/CONTRIBUTORS -> ../../../CONTRIBUTORS` dangles
+in the view, and a crate that reads through it fails. Nix cannot read a
+link's target when it evaluates, so breakbulk cannot add the target for
+you. The hint resolves the link in the failed build and names the string
+to add:
+
+```text
+hint: `crates/app/src/CONTRIBUTORS` is a symbolic link to `CONTRIBUTORS`, which is not in this unit's source view; if the unit reads it, add `"../../CONTRIBUTORS"` to `packages.app.extraSources`, or to `packages.app.test.sourceScope` for the package's test units only
+```
+
+Links that nothing reads, such as a `LICENSE` link to the repository's
+own, need nothing. A link to a place outside the repository can never
+resolve in a view; replace what it points at with a
+[`sourceOverlay`](../reference/options/packages.md#packagesnamesourceoverlay)
+entry. [`explainPredictions`](../reference/outputs.md#explainpredictions) marks a
+predicted path that is a dangling link.
+
 The same applies to a path from Cargo config, such as an `[env]` entry
 with `relative = true`:
 

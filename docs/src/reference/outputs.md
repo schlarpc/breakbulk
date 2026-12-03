@@ -338,7 +338,8 @@ plan's units, `test-src:…` for the test plan's), with one of:
 - `predicted, <n> paths`, and the paths its view holds, relative to the
   repository root. A path from
   [`predictSources.keep`](options/packages.md#packagesnamepredictsourceskeep)
-  or a curated keep is marked `(kept)`.
+  or a curated keep is marked `(kept)`. A path that is a symbolic link
+  whose target the view lacks says so, with the target.
 - `whole view`, and each reason prediction cannot be trusted, with the
   file it is in. The unit then reads the view it would have narrowed, so
   an edit anywhere in that view rebuilds it.

@@ -85,8 +85,9 @@ pub fn outcome(spec: &ViewSpec) -> Outcome {
 }
 
 /// A readable report of each spec's outcome, sorted by key: the paths its
-/// predicted view holds (those `view` has; a `keep` path marked so), or
-/// why it falls back.
+/// predicted view holds (those `view` has; a `keep` path marked so, and a
+/// symbolic link that does not resolve in `view` with its target), or why
+/// it falls back.
 pub fn explain(specs: &[ViewSpec]) -> String {
     let mut sorted: Vec<&ViewSpec> = specs.iter().collect();
     sorted.sort_by(|a, b| a.key.cmp(&b.key));
@@ -102,7 +103,14 @@ pub fn explain(specs: &[ViewSpec]) -> String {
                 out.push_str(&format!("{}: predicted, {} paths\n", s.key, held.len()));
                 for p in held {
                     let kept = if s.keep.contains(p) { " (kept)" } else { "" };
-                    out.push_str(&format!("  {p}{kept}\n"));
+                    let at = view.join(p);
+                    let dangling = match std::fs::read_link(&at) {
+                        Ok(t) if at.metadata().is_err() => {
+                            format!(" (a symbolic link to `{}`, not in the view)", t.display())
+                        }
+                        _ => String::new(),
+                    };
+                    out.push_str(&format!("  {p}{kept}{dangling}\n"));
                 }
             }
             Outcome::Fallback(reasons) => {

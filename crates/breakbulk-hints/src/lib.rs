@@ -20,6 +20,11 @@
 //!   `test.sourceScope` for the package's test units. Inside it, a path no
 //!   step left out is not in the repository either.
 //!
+//! A path that is, or is under, a symbolic link of the view that does not
+//! resolve there gets the hint for the link's target instead, which names
+//! the string the option takes: the link came with its package, but what
+//! it points at may be outside it.
+//!
 //! Only the path decides, not who printed it, so one rule covers rustc,
 //! proc macros and test output. A message without a path gets no hint.
 //!
@@ -172,6 +177,15 @@ pub enum Found {
     /// Inside the unit's view, outside the package directory, and no step
     /// left it out.
     Missing { path: PathBuf, rel: String },
+    /// `path` is a symbolic link of the view (`rel`) that does not resolve.
+    /// `target`: where it ends up, relative to the repository root, or
+    /// absolute when outside it (`outside`).
+    Link {
+        path: PathBuf,
+        rel: String,
+        target: String,
+        outside: bool,
+    },
 }
 
 impl Found {
@@ -179,9 +193,44 @@ impl Found {
         match self {
             Found::Removed { path, .. }
             | Found::WorkspaceRoot { path, .. }
-            | Found::Missing { path, .. } => path,
+            | Found::Missing { path, .. }
+            | Found::Link { path, .. } => path,
         }
     }
+}
+
+/// What the sandbox has at a path ([`probe`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Entry {
+    /// Something, which may be a symbolic link that resolves.
+    Present,
+    /// Nothing, and no symbolic link on the way that does not resolve.
+    Absent,
+    /// The path is, or is under, the symbolic link `link`, which does not
+    /// resolve; `target`: what it points at, absolute, `.` and `..`
+    /// resolved lexically.
+    Dangling { link: PathBuf, target: PathBuf },
+}
+
+/// What the file system has at `p`.
+pub fn probe(p: &Path) -> Entry {
+    let dangling = |a: &Path| {
+        let target = std::fs::read_link(a).ok()?;
+        a.metadata().is_err().then(|| Entry::Dangling {
+            link: a.to_owned(),
+            target: normalize(&a.parent().unwrap_or(Path::new("/")).join(target)),
+        })
+    };
+    if p.symlink_metadata().is_ok() {
+        return dangling(p).unwrap_or(Entry::Present);
+    }
+    // The nearest ancestor there decides: a directory link that dangles
+    // hides everything under it.
+    p.ancestors()
+        .skip(1)
+        .find(|a| a.symlink_metadata().is_ok())
+        .and_then(dangling)
+        .unwrap_or(Entry::Absent)
 }
 
 /// Where a word of the output can point: itself (relative to `cwd`), and
@@ -230,11 +279,58 @@ fn left_out_by<'v>(
     best
 }
 
-fn classify(p: &Path, view: &SourceView, exists: &dyn Fn(&Path) -> bool) -> Option<Found> {
-    if exists(p) {
-        return None;
+/// How many links [`link_target`] follows.
+const MAX_LINKS: usize = 40;
+
+/// Where the dangling link `link` (to `target`) ends up: the first path
+/// on its chain of links that is absent. `None` for a loop.
+fn link_target(link: &Path, target: &Path, probe: &dyn Fn(&Path) -> Entry) -> Option<PathBuf> {
+    let (mut link, mut at) = (link.to_owned(), target.to_owned());
+    for _ in 0..MAX_LINKS {
+        match probe(&at) {
+            Entry::Absent => return Some(at),
+            Entry::Present => return None,
+            Entry::Dangling { link: l, target: t } => {
+                if l == link && t == at {
+                    return None;
+                }
+                let rest = at.strip_prefix(&l).ok()?.to_owned();
+                at = normalize(&t.join(rest));
+                link = l;
+            }
+        }
     }
+    None
+}
+
+fn classify(p: &Path, view: &SourceView, probe: &dyn Fn(&Path) -> Entry) -> Option<Found> {
     let root = normalize(Path::new(&view.root));
+    match probe(p) {
+        Entry::Present => return None,
+        Entry::Absent => {}
+        Entry::Dangling { link, target } => {
+            if let Ok(rel) = link.strip_prefix(&root) {
+                let end = link_target(&link, &target, probe)?;
+                let inside = end
+                    .strip_prefix(&root)
+                    .ok()
+                    .filter(|r| !r.as_os_str().is_empty() && !r.starts_with(".."));
+                return Some(Found::Link {
+                    rel: rel.display().to_string(),
+                    target: inside.unwrap_or(&end).display().to_string(),
+                    outside: inside.is_none(),
+                    path: link,
+                });
+            }
+        }
+    }
+    // As `symlink_metadata` has it: a dangling link is there, a path under
+    // one is not.
+    let exists = |p: &Path| match probe(p) {
+        Entry::Present => true,
+        Entry::Absent => false,
+        Entry::Dangling { link, .. } => link == p,
+    };
     let removed = |rel: &Path, r: &Removed, e: &PathBuf| Found::Removed {
         path: p.to_owned(),
         rel: rel.display().to_string(),
@@ -297,21 +393,22 @@ fn repeats_package_dir(rel: &Path, dir: &str) -> bool {
 }
 
 /// The paths `text` names that the unit's `view` lacks, in the order
-/// found, each once. `cwd`: what relative paths are relative to;
-/// `exists`: whether a path exists in the sandbox.
+/// found, each once (a link once for every path under it). `cwd`: what
+/// relative paths are relative to; `probe`: what the sandbox has at a
+/// path ([`probe`]).
 pub fn find(
     text: &str,
     view: &SourceView,
     remap: &[(String, String)],
     cwd: &Path,
-    exists: &dyn Fn(&Path) -> bool,
+    probe: &dyn Fn(&Path) -> Entry,
 ) -> Vec<Found> {
     let mut seen = BTreeSet::new();
     let mut found = Vec::new();
     for w in words(text) {
         let hit = candidates(w, remap, cwd)
             .iter()
-            .find_map(|c| classify(c, view, exists));
+            .find_map(|c| classify(c, view, probe));
         if let Some(f) = hit
             && seen.insert(f.path().to_owned())
         {
@@ -342,6 +439,53 @@ pub fn adds(opt: &str, view: &SourceView, rel: &str) -> String {
         None => format!(
             "add it to `{opt}.extraSources`, or to `{opt}.test.sourceScope` for the package's \
              test units only"
+        ),
+    }
+}
+
+/// `rel` (relative to the repository root) as a string relative to the
+/// package directory `dir`, as `extraSources` takes it.
+pub fn package_relative(dir: &str, rel: &str) -> String {
+    let d: Vec<&str> = dir.split('/').filter(|c| !c.is_empty()).collect();
+    let r: Vec<&str> = rel.split('/').filter(|c| !c.is_empty()).collect();
+    let common = d.iter().zip(&r).take_while(|(a, b)| a == b).count();
+    let mut out: Vec<&str> = vec![".."; d.len() - common];
+    out.extend(&r[common..]);
+    if out.is_empty() {
+        ".".to_owned()
+    } else {
+        out.join("/")
+    }
+}
+
+/// The hint for a link of the view that does not resolve ([`Found::Link`]).
+fn link_hint(opt: &str, view: &SourceView, rel: &str, target: &str, outside: bool) -> String {
+    let is = format!("`{rel}` is a symbolic link to `{target}`");
+    if outside {
+        let at = package_relative(&view.package_dir, rel);
+        return format!(
+            "{is}, outside the repository, which no source view holds; if the unit reads it, \
+             point the link into the repository, or set `{opt}.sourceOverlay.\"{at}\"` to what it \
+             should hold"
+        );
+    }
+    let s = package_relative(&view.package_dir, target);
+    match step_of(view, target) {
+        Some(PREDICT) => format!(
+            "{is}, which is not in this unit's predicted view; if the unit reads it, add \
+             `\"{s}\"` to `{opt}.predictSources.keep`"
+        ),
+        Some(step) => format!(
+            "{is}, which is left out by `{opt}.sources.{step}`; if the unit reads it, add it in \
+             an entry after that one, or change that entry"
+        ),
+        None if Path::new(target).starts_with(&view.package_dir) => {
+            format!("{is}, which is not in the repository")
+        }
+        None => format!(
+            "{is}, which is not in this unit's source view; if the unit reads it, add `\"{s}\"` \
+             to `{opt}.extraSources`, or to `{opt}.test.sourceScope` for the package's test \
+             units only"
         ),
     }
 }
@@ -383,6 +527,12 @@ pub fn hint_lines(package: &str, view: &SourceView, found: &[Found]) -> Vec<Stri
                 "`{rel}` is not in this unit's source view; if it is in the repository, {}",
                 adds(&opt, view, rel)
             ),
+            Found::Link {
+                rel,
+                target,
+                outside,
+                ..
+            } => link_hint(&opt, view, rel, target, *outside),
         })
         .collect();
     if found.len() > MAX_HINTS {
@@ -405,7 +555,7 @@ pub fn hints(
     let Some(view) = view else {
         return Vec::new();
     };
-    let found = find(text, view, remap, cwd, &|p| p.symlink_metadata().is_ok());
+    let found = find(text, view, remap, cwd, &probe);
     hint_lines(package, view, &found)
 }
 
@@ -511,8 +661,38 @@ mod tests {
         cwd: &str,
         existing: &[&str],
     ) -> (Vec<Found>, Vec<String>) {
-        let exists = |p: &Path| existing.iter().any(|e| Path::new(e).starts_with(p));
-        let f = find(text, view, remap, Path::new(cwd), &exists);
+        run_links(text, view, remap, cwd, existing, &[])
+    }
+
+    /// As [`run`], with `links` (each a link's path and its target, as
+    /// `readlink` gives it) that do not resolve.
+    fn run_links(
+        text: &str,
+        view: &SourceView,
+        remap: &[(String, String)],
+        cwd: &str,
+        existing: &[&str],
+        links: &[(&str, &str)],
+    ) -> (Vec<Found>, Vec<String>) {
+        let probe = |p: &Path| {
+            let link = links
+                .iter()
+                .find(|(l, _)| p.starts_with(l))
+                .map(|(l, t)| Entry::Dangling {
+                    link: PathBuf::from(l),
+                    target: normalize(&Path::new(l).parent().unwrap().join(t)),
+                });
+            if let Some(d) = link {
+                d
+            } else if existing.iter().any(|e| Path::new(e).starts_with(p))
+                || links.iter().any(|(l, _)| Path::new(l).starts_with(p))
+            {
+                Entry::Present
+            } else {
+                Entry::Absent
+            }
+        };
+        let f = find(text, view, remap, Path::new(cwd), &probe);
         let h = hint_lines("path+file:///p/crates/x#0.1.0", view, &f);
         (f, h)
     }
@@ -787,6 +967,124 @@ mod tests {
             "ws/crates/x"
         ));
         assert!(repeats_package_dir(Path::new("x/x/a.rs"), "x"));
+    }
+
+    // atuin: a file of the package that is a link out of it, which the
+    // view holds without its target.
+    #[test]
+    fn link_out_of_the_package() {
+        let v = view(VIEW, "crates/x");
+        let link = format!("{VIEW}/crates/x/src/command/CONTRIBUTORS");
+        let links = [(link.as_str(), "../../../../CONTRIBUTORS")];
+        let text = "error: couldn't read `crates/x/src/command/CONTRIBUTORS`: No such file or directory (os error 2)";
+        let (f, h) = run_links(text, &v, &remap_to_dot(VIEW), "/build", &[], &links);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert_eq!(
+            h,
+            [
+                "`crates/x/src/command/CONTRIBUTORS` is a symbolic link to `CONTRIBUTORS`, which \
+                 is not in this unit's source view; if the unit reads it, add `\"../../CONTRIBUTORS\"` \
+                 to `packages.x.extraSources`, or to `packages.x.test.sourceScope` for the \
+                 package's test units only"
+            ]
+        );
+        // The same from a predicted view: the target is outside what
+        // prediction narrows, so `keep` is no fix.
+        let p = SourceView {
+            removed: vec![step(PREDICT, &["crates/x"])],
+            ..view(VIEW, "crates/x")
+        };
+        let (_, h) = run_links(text, &p, &remap_to_dot(VIEW), "/build", &[], &links);
+        assert!(h[0].contains("`packages.x.extraSources`"), "{h:?}");
+        // A target in the package that prediction left out: `keep`.
+        let links = [(link.as_str(), "../../data/c.txt")];
+        let (_, h) = run_links(text, &p, &remap_to_dot(VIEW), "/build", &[], &links);
+        assert_eq!(
+            h,
+            [
+                "`crates/x/src/command/CONTRIBUTORS` is a symbolic link to `crates/x/data/c.txt`, \
+                 which is not in this unit's predicted view; if the unit reads it, add \
+                 `\"data/c.txt\"` to `packages.x.predictSources.keep`"
+            ]
+        );
+        // A target a step left out, and one the repository lacks.
+        let links = [(link.as_str(), "../../testdata/c.txt")];
+        let (_, h) = run_links(text, &v, &remap_to_dot(VIEW), "/build", &[], &links);
+        assert!(
+            h[0].ends_with("which is left out by `packages.x.sources.sourceScope`; if the unit reads it, add it in an entry after that one, or change that entry"),
+            "{h:?}"
+        );
+        let links = [(link.as_str(), "gone.txt")];
+        let (_, h) = run_links(text, &v, &remap_to_dot(VIEW), "/build", &[], &links);
+        assert!(
+            h[0].ends_with("`crates/x/src/command/gone.txt`, which is not in the repository"),
+            "{h:?}"
+        );
+    }
+
+    // A directory link: every path under it is one hint; a chain of links
+    // ends at the first target that is absent; a loop and a link that
+    // resolves give none.
+    #[test]
+    fn directory_links_chains_and_loops() {
+        let v = test_view(TEST_VIEW, "crates/x");
+        let assets = format!("{TEST_VIEW}/crates/x/assets");
+        let hop = format!("{TEST_VIEW}/crates/x/hop");
+        let links = [
+            (assets.as_str(), "../../shared/assets"),
+            (hop.as_str(), "assets/b.txt"),
+        ];
+        let text = format!("reading {assets}/a.txt, {assets}/b.txt and {hop}");
+        let (f, h) = run_links(&text, &v, &[], TEST_VIEW, &[], &links);
+        assert_eq!(f.len(), 2, "{f:?}");
+        assert!(
+            h[0].starts_with("`crates/x/assets` is a symbolic link to `shared/assets`,"),
+            "{h:?}"
+        );
+        assert!(h[0].contains("`\"../../shared/assets\"`"), "{h:?}");
+        assert!(
+            h[1].starts_with("`crates/x/hop` is a symbolic link to `shared/assets/b.txt`,"),
+            "{h:?}"
+        );
+        let a = format!("{TEST_VIEW}/crates/x/a");
+        let b = format!("{TEST_VIEW}/crates/x/b");
+        let links = [(a.as_str(), "b"), (b.as_str(), "a")];
+        let (f, _) = run_links(&format!("reading {a}"), &v, &[], TEST_VIEW, &[], &links);
+        assert!(f.is_empty(), "{f:?}");
+        // Outside the repository.
+        let links = [(a.as_str(), "/etc/x/y")];
+        let (_, h) = run_links(&format!("reading {a}"), &v, &[], TEST_VIEW, &[], &links);
+        assert!(
+            h[0].starts_with(
+                "`crates/x/a` is a symbolic link to `/etc/x/y`, outside the repository"
+            ),
+            "{h:?}"
+        );
+        assert!(h[0].contains("`packages.x.sourceOverlay.\"a\"`"), "{h:?}");
+        assert_eq!(package_relative("", "a/b"), "a/b");
+        assert_eq!(package_relative("crates/x", "crates/x"), ".");
+        assert_eq!(package_relative("crates/x", "crates/y/z"), "../y/z");
+    }
+
+    // A real file system: `probe` on a link that dangles, a path under a
+    // directory link that dangles, and a link that resolves.
+    #[test]
+    fn probe_reads_links() {
+        let dir = std::env::temp_dir().join(format!("breakbulk-hints-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("d")).unwrap();
+        std::fs::write(dir.join("f"), "").unwrap();
+        std::os::unix::fs::symlink("../gone", dir.join("d/l")).unwrap();
+        std::os::unix::fs::symlink("../f", dir.join("d/ok")).unwrap();
+        let dangling = Entry::Dangling {
+            link: dir.join("d/l"),
+            target: dir.join("gone"),
+        };
+        assert_eq!(probe(&dir.join("d/l")), dangling);
+        assert_eq!(probe(&dir.join("d/l/x/y")), dangling);
+        assert_eq!(probe(&dir.join("d/ok")), Entry::Present);
+        assert_eq!(probe(&dir.join("d/none")), Entry::Absent);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

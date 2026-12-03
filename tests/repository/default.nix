@@ -807,6 +807,7 @@ let
         run-reads.test.sourceScope = [ "../../shared" ];
         doc-reads.test.sourceScope = [ "../../shared" ];
         lib-to-tests.sources.testsDir = null;
+        link-reads.extraSources = [ "../../shared/data.txt" ];
       };
     }
   ];
@@ -1920,6 +1921,13 @@ in
       build = unitsNamed i "build";
       test = unitsNamed i "test";
       missing = "`shared/data.txt` is not in this unit's source view; if it is in the repository, add it to";
+      link = "`crates/link-reads/src/data.txt` is a symbolic link to `shared/data.txt`, which is not in this unit's source view; if the unit reads it, add `\"../../shared/data.txt\"` to `packages.link-reads.extraSources`";
+      # With source prediction, which keeps the link and not its target.
+      predicted = mkRepo (fixtures + "/view-hints") [ (oneWs ".") ];
+      predictedFixed = mkRepo (fixtures + "/view-hints") [
+        (oneWs ".")
+        { packages.link-reads.extraSources = [ "../../shared/data.txt" ]; }
+      ];
     in
     pkgs.runCommand "view-hints"
       {
@@ -1947,6 +1955,15 @@ in
           "`crates/lib-to-tests/tests/fixtures/input.txt` is under `crates/lib-to-tests/tests`"
           "which is left out by `packages.lib-to-tests.sources.testsDir`"
         ];
+        # A link in the package to a file outside it: the hint names its
+        # target as the option takes it.
+        link = expectFailure "view-hints-link" build."link-reads-0.1.0-lib" [ link ];
+        linkPredicted =
+          expectFailure "view-hints-link-predicted"
+            (unitsNamed (inst predicted) "build")."link-reads-0.1.0-lib"
+            [ link ];
+        fixedLink = (unitsNamed fixed "build")."link-reads-0.1.0-lib";
+        fixedLinkPredicted = (unitsNamed (inst predictedFixed) "build")."link-reads-0.1.0-lib";
         fixedLib = (unitsNamed fixed "build")."lib-reads-0.1.0-lib";
         fixedRun = (unitsNamed fixed "build")."script-reads-0.1.0-build-run";
         fixedTestRun = fixed.testRuns.run-reads.reads;
@@ -1956,7 +1973,8 @@ in
         fixedTestCompile = fixed.testRuns.test-reads.reads;
       }
       ''
-        cat $lib/log $chosen/log $run/log $testCompile/log $testRun/log $doctest/log $libToTests/log
+        cat $lib/log $chosen/log $run/log $testCompile/log $testRun/log $doctest/log $libToTests/log \
+          $link/log $linkPredicted/log
         touch $out
       '';
 

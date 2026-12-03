@@ -397,12 +397,10 @@ fn diagnostics(f: &Finished<'_>, parsed: Option<&BuildOutput>) -> String {
             .map(|m| view_hints::normalize(&m.path))
             .collect();
         let found: Vec<view_hints::Found> =
-            view_hints::find(&text, view, &f.run.remap, cwd, &|p| {
-                p.symlink_metadata().is_ok()
-            })
-            .into_iter()
-            .filter(|found| !declared.iter().any(|d| d == found.path()))
-            .collect();
+            view_hints::find(&text, view, &f.run.remap, cwd, &view_hints::probe)
+                .into_iter()
+                .filter(|found| !declared.iter().any(|d| d == found.path()))
+                .collect();
         hints.extend(view_hints::hint_lines(&f.run.package, view, &found));
     }
     hints.extend(crate::repository_paths::hints(
