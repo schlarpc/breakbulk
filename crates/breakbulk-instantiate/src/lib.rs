@@ -120,6 +120,11 @@ pub mod keys {
     pub fn wrapper_config(dir: &str) -> String {
         format!("wrapper-config:{dir}")
     }
+    /// The `cargo` that answers `cargo metadata` for a workspace member's
+    /// wrapped units, by directory.
+    pub fn wrapper_cargo(dir: &str) -> String {
+        format!("wrapper-cargo:{dir}")
+    }
     /// A fetched crate's source, by package id.
     pub fn crate_src(id: &str) -> String {
         format!("crate:{id}")
@@ -558,35 +563,36 @@ impl Resolve for Tokens<'_> {
             .unwrap_or_default()
     }
 
-    fn wrapper_config_dir(
-        &self,
-        _id: &UnitId,
-        unit: &Unit,
-    ) -> Result<Option<(String, String)>, Error> {
-        let Some(var) = &self.inputs.toolchains.wrapper_config_var else {
-            return Ok(None);
-        };
+    fn wrapper_env(&self, _id: &UnitId, unit: &Unit) -> Result<Vec<(String, String)>, Error> {
         let Some(wrapper) = self.inputs.toolchains.tools.get("rustc-workspace-wrapper") else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
         if !runs_program(unit, wrapper) {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         let Some(dir) = workspace_dir(&self.inputs.plan, &unit.package) else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
-        if !self.inputs.sources.wrapper_config.contains(dir) {
-            return Ok(None);
+        let sources = &self.inputs.sources;
+        let mut env = Vec::new();
+        if let Some(var) = &self.inputs.toolchains.wrapper_config_var
+            && sources.wrapper_config.contains(dir)
+        {
+            let tree = self.input(keys::wrapper_config(dir));
+            env.push((
+                var.clone(),
+                if dir.is_empty() {
+                    tree
+                } else {
+                    format!("{tree}/{dir}")
+                },
+            ));
         }
-        let tree = self.input(keys::wrapper_config(dir));
-        Ok(Some((
-            var.clone(),
-            if dir.is_empty() {
-                tree
-            } else {
-                format!("{tree}/{dir}")
-            },
-        )))
+        if sources.wrapper_cargo.contains(dir) {
+            let cargo = self.input(keys::wrapper_cargo(dir));
+            env.push(("CARGO".into(), format!("{cargo}/bin/cargo")));
+        }
+        Ok(env)
     }
 
     fn dylib_path(&self) -> Option<DylibPath> {

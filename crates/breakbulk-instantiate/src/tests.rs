@@ -40,6 +40,7 @@ fn smoke_inputs() -> Inputs {
             workspace_targets: Default::default(),
             workspace_test_targets: Default::default(),
             wrapper_config: Default::default(),
+            wrapper_cargo: Default::default(),
             removed: Default::default(),
             crates: Default::default(),
         },
@@ -909,6 +910,47 @@ fn wrapper_units_get_the_config_tree() {
     assert!(!has_conf(&without.units[LIB]));
     for id in [APP, SCRIPT, RUN] {
         assert!(!has_conf(&with.units[id]), "{id}");
+        assert_eq!(with.units[id], without.units[id], "{id}");
+    }
+}
+
+/// `cargo metadata` for the wrapper: a unit the workspace wrapper runs on,
+/// of a member listed in `sources.wrapperCargo`, gets `CARGO` from that
+/// member's input; other units, and the same unit unlisted, get nothing.
+#[test]
+fn wrapper_units_get_the_metadata_cargo() {
+    let driver = format!("{RUSTC}/bin/clippy-driver");
+    let inputs_of = |dirs: &[&str]| {
+        let mut inputs = smoke_inputs();
+        let Unit::Compile(c) = inputs.plan.units.get_mut(LIB).unwrap() else {
+            panic!()
+        };
+        c.program
+            .insert(0, breakbulk_format::Text::Literal(driver.clone()));
+        inputs
+            .toolchains
+            .tools
+            .insert("rustc-workspace-wrapper".into(), driver.clone());
+        inputs.sources.wrapper_cargo = dirs.iter().map(|d| (*d).into()).collect();
+        inputs
+    };
+    let has_cargo = |d: &Drv| {
+        let Value::Parts { parts } = &d.attrs["BREAKBULK_UNIT"] else {
+            panic!()
+        };
+        parts.iter().any(|p| match p {
+            Part::Input { input, .. } => input == "wrapper-cargo:smokelib",
+            _ => false,
+        })
+    };
+    let with = instantiate(&inputs_of(&["smokelib", "smokeapp"])).unwrap();
+    let unlisted = instantiate(&inputs_of(&["smokeapp"])).unwrap();
+    let without = instantiate(&inputs_of(&[])).unwrap();
+    assert!(has_cargo(&with.units[LIB]));
+    assert!(!has_cargo(&unlisted.units[LIB]));
+    assert_eq!(unlisted.units[LIB], without.units[LIB]);
+    for id in [APP, SCRIPT, RUN] {
+        assert!(!has_cargo(&with.units[id]), "{id}");
         assert_eq!(with.units[id], without.units[id], "{id}");
     }
 }

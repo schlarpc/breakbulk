@@ -44,6 +44,12 @@ pub struct Sources {
     /// The variable that names it is the toolchains' `wrapperConfigVar`.
     #[serde(default)]
     pub wrapper_config: BTreeSet<String>,
+    /// Workspace members whose units the workspace wrapper runs on get a
+    /// `CARGO` that answers `cargo metadata` for the workspace
+    /// (`variants.<v>.wrapperConfig.cargoMetadata`), by directory: a
+    /// directory with `bin/cargo`.
+    #[serde(default)]
+    pub wrapper_cargo: BTreeSet<String>,
     /// What the steps of each view's pipeline left out (`sources`
     /// entries, and source prediction), by view key. Only for hints
     /// ([`breakbulk_format::Resolve::source_view`]).

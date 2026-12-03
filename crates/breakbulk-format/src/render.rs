@@ -77,17 +77,20 @@ pub trait Resolve {
         Ok(Vec::new())
     }
     /// For a compile unit the variant's workspace wrapper runs on: the
-    /// variable that names the directory the wrapper starts its config
-    /// file lookup in, and that directory (the package's in a tree of its
-    /// config files: `variants.<v>.wrapperConfig`, clippy's
-    /// `CLIPPY_CONF_DIR`), or `None`. The unit's env layers still win over
-    /// it, as a user's own value does under Cargo.
-    fn wrapper_config_dir(
+    /// variables that tell the wrapper where to find what it reads besides
+    /// the crate, each with its value. The directory it starts its config
+    /// file lookup in (the package's in a tree of its config files:
+    /// `variants.<v>.wrapperConfig`, clippy's `CLIPPY_CONF_DIR`), and a
+    /// `CARGO` that answers `cargo metadata` for the workspace
+    /// (`wrapperConfig.cargoMetadata`, clippy's `cargo` lint group). The
+    /// unit's env layers still win over them, as a user's own value does
+    /// under Cargo.
+    fn wrapper_env(
         &self,
         _id: &UnitId,
         _unit: &Unit,
-    ) -> Result<Option<(String, String)>, Self::Error> {
-        Ok(None)
+    ) -> Result<Vec<(String, String)>, Self::Error> {
+        Ok(Vec::new())
     }
     /// For a build-script run: what to delete from its output after it
     /// succeeds (`packages.<name>.buildScript.outDirRemove`).
@@ -452,9 +455,9 @@ pub fn render_unit_in<R: Resolve>(
             };
             let repository_paths = repository_paths(&c.env, &c.args, &overlay);
             let (mut env, mut env_append) = recorded_env(env(&c.env, r)?);
-            if let Some((var, dir)) = r.wrapper_config_dir(id, c)? {
+            for (var, value) in r.wrapper_env(id, c)? {
                 env_append.remove(&var);
-                env.insert(var, dir);
+                env.insert(var, value);
             }
             let link_captures = if is_linking(c) {
                 let packages = link_packages(plan, c, &graph.crate_deps(id));
