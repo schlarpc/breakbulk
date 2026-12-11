@@ -645,8 +645,13 @@ let
           removes it. A step gets an attribute set and returns a
           `lib.fileset` value inside the repository root, or `{ files;
           removed; }` with the paths (relative to the root) it left out,
-          for hints; it gets `default`, the files chosen so far, and the
-          unit's descriptor:
+          for hints: a path covers everything under it, and
+          `<dir>/**/<name>` the files under `dir` whose name matches
+          `name` (`*` matches any run of characters). For a bare file set,
+          the hints take the file it left out, `<dir>/**/*.<ext>` when the
+          files share an extension, or else their deepest common
+          directory. A step gets `default`, the files chosen so far, and
+          the unit's descriptor:
 
           ${descriptor}
           A step must take `...`. breakbulk passes one more argument, so

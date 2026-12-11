@@ -389,11 +389,14 @@ let
         grep -qE "^  app 0\.1\.0 \(for $native\): .*\`rerun-if-changed=\.\./shared/version\.txt\`.*\`packages\.app\.extraSources\`$" $log
         # The path as its place in the view, `..` resolved.
         grep -qE -- '-source/shared/version\.txt is not in the sandbox' $log
+        # A path in the view, declared absolute: the string `extraSources`
+        # takes, and an allow pattern without the view's hash.
+        grep -qE "^  app 0\.1\.0 \(for $native\): .*\`rerun-if-changed=/[^\`]*-source/app/\.\./shared/notes\.txt\`.*add \`\"\.\./shared/notes\.txt\"\` to \`packages\.app\.extraSources\`$" $log
         grep -qE "^  dep 0\.1\.0 \(for $native\): .*\`rerun-if-changed=/nonexistent/breakbulk-tool\.h\`.*\`packages\.dep\.inputs\`" $log
         # A build-dependency's run, for the build machine.
         grep -qE '^  tool 0\.1\.0 \(for the build machine\): .*`rerun-if-changed=/nonexistent/breakbulk-build-dep\.h`.*`packages\.tool\.' $log
         ! grep -q devdep $log
-        grep -qxF '  packages.app.buildScriptPaths.allow = [ "../shared/version.txt" ];' $log
+        grep -qxE '  packages\.app\.buildScriptPaths\.allow = \[ "\.\./shared/version\.txt" "/[^"]*/\*-source/app/\.\./shared/notes\.txt" \];' $log
         grep -qxF '  packages.dep.buildScriptPaths.allow = [ "/nonexistent/breakbulk-tool.h" ];' $log
         grep -qxF '  packages.tool.buildScriptPaths.allow = [ "/nonexistent/breakbulk-build-dep.h" ];' $log
 
@@ -809,18 +812,22 @@ let
 
   # --- view-hints ----------------------------------------------------------------
 
+  # A `sources` function that leaves `data.txt` out of a package's "build"
+  # view.
+  noData =
+    {
+      default,
+      test,
+      root,
+      packageDir,
+      ...
+    }:
+    if !test then lib.fileset.difference default (root + "/${packageDir}/data.txt") else default;
   viewHints = mkRepo (fixtures + "/view-hints") [
     (oneWsViews ".")
     {
-      packages.chosen-reads.sources.noData =
-        {
-          default,
-          test,
-          root,
-          packageDir,
-          ...
-        }:
-        if !test then lib.fileset.difference default (root + "/${packageDir}/data.txt") else default;
+      packages.chosen-reads.sources = { inherit noData; };
+      packages.fallback-reads.sources = { inherit noData; };
     }
   ];
   # With the options the hints name.
@@ -833,6 +840,7 @@ let
         test-reads.test.sourceScope = [ "../../shared" ];
         run-reads.test.sourceScope = [ "../../shared" ];
         doc-reads.test.sourceScope = [ "../../shared" ];
+        unnamed-reads.test.sourceScope = [ "../../shared" ];
         lib-to-tests.sources.testsDir = null;
         link-reads.extraSources = [ "../../shared/data.txt" ];
       };
@@ -1728,7 +1736,7 @@ in
             (unitsNamed (inst (mkRepo (fixtures + "/view-hints") [ (oneWs ".") ])) "build")
             ."lib-reads-0.1.0-lib"
             [
-              "`shared/data.txt` is not in this unit's source view; if it is in the repository, add it to `packages.lib-reads.extraSources`"
+              "`shared/data.txt` is not in this unit's source view; if it is in the repository, add `\"../../shared/data.txt\"` to `packages.lib-reads.extraSources`"
             ];
         explained = explainOf predictSources;
         explainedOverlaid = explainOf overlaidRepo;
@@ -1997,10 +2005,13 @@ in
       fixed = inst viewHintsFixed;
       build = unitsNamed i "build";
       test = unitsNamed i "test";
-      missing = "`shared/data.txt` is not in this unit's source view; if it is in the repository, add it to";
+      missing = "`shared/data.txt` is not in this unit's source view; if it is in the repository, add `\"../../shared/data.txt\"` to";
       link = "`crates/link-reads/src/data.txt` is a symbolic link to `shared/data.txt`, which is not in this unit's source view; if the unit reads it, add `\"../../shared/data.txt\"` to `packages.link-reads.extraSources`";
       # With source prediction, which keeps the link and not its target.
-      predicted = mkRepo (fixtures + "/view-hints") [ (oneWs ".") ];
+      predicted = mkRepo (fixtures + "/view-hints") [
+        (oneWs ".")
+        { packages.fallback-reads.sources = { inherit noData; }; }
+      ];
       predictedFixed = mkRepo (fixtures + "/view-hints") [
         (oneWs ".")
         { packages.link-reads.extraSources = [ "../../shared/data.txt" ]; }
@@ -2039,6 +2050,20 @@ in
           expectFailure "view-hints-link-predicted"
             (unitsNamed (inst predicted) "build")."link-reads-0.1.0-lib"
             [ link ];
+        # A test run that names no path: what its view holds.
+        unnamed = expectFailure "view-hints-unnamed" i.testRuns.unnamed-reads.reads [
+          "hint: the run failed without naming a path (`called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound"
+          "this run's view holds only `crates/unnamed-reads`."
+          "`packages.unnamed-reads.test.sourceScope`"
+        ];
+        # A predicted unit whose prediction fell back sees its own view: the
+        # step that left the file out of it, not prediction.
+        fallback =
+          expectFailure "view-hints-fallback" (unitsNamed (inst predicted) "build")."fallback-reads-0.1.0-lib"
+            [
+              "`crates/fallback-reads/data.txt` is left out by `packages.fallback-reads.sources.noData`"
+            ];
+        fixedUnnamed = fixed.testRuns.unnamed-reads.reads;
         fixedLink = (unitsNamed fixed "build")."link-reads-0.1.0-lib";
         fixedLinkPredicted = (unitsNamed (inst predictedFixed) "build")."link-reads-0.1.0-lib";
         fixedLib = (unitsNamed fixed "build")."lib-reads-0.1.0-lib";
@@ -2051,7 +2076,10 @@ in
       }
       ''
         cat $lib/log $chosen/log $run/log $testCompile/log $testRun/log $doctest/log $libToTests/log \
-          $link/log $linkPredicted/log
+          $link/log $linkPredicted/log $unnamed/log $fallback/log
+        ! grep -q 'predicted view' $fallback/log
+        # A build script's run is no test unit.
+        ! grep -q 'sourceScope' $run/log
         touch $out
       '';
 

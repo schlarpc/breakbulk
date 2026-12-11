@@ -487,6 +487,7 @@ fn script_output_naming_a_path_outside_the_view() {
         root: root.display().to_string(),
         package_dir: "crates/foo-sys".into(),
         removed: Vec::new(),
+        fallback: None,
     });
     let e = judge_with_stderr(
         &r,
@@ -501,10 +502,13 @@ fn script_output_naming_a_path_outside_the_view() {
     assert!(
         e.0.contains(
             "hint: `ext/napi/symbols.json` is not in this unit's source view; if it is in the \
-             repository, add it to `packages.foo-sys.extraSources`"
+             repository, add `\"../../ext/napi/symbols.json\"` to \
+             `packages.foo-sys.extraSources`\n"
         ),
         "{e}"
     );
+    // A build script's run is no test unit.
+    assert!(!e.0.contains("sourceScope"), "{e}");
     // The declared path has its own hint only.
     assert!(
         e.0.contains("rerun-if-changed=../../vendor/foo.c`, but"),
@@ -600,6 +604,7 @@ fn missing_sources_name_the_option_of_the_view() {
             })
             .into_iter()
             .collect(),
+        fallback: None,
     };
     let hint = |v| {
         let mut r = unit(t.path());
@@ -610,7 +615,8 @@ fn missing_sources_name_the_option_of_the_view() {
     let h = hint(view(Some("predictSources")));
     assert!(
         h.ends_with(
-            "if the script needs it, add it to `packages.foo-sys.predictSources.keep`, or set \
+            "if the script needs it, add `\"data/x.txt\"` to \
+             `packages.foo-sys.predictSources.keep`, or set \
              `packages.foo-sys.predictSources.buildScriptRuns = false`"
         ),
         "{h}"
@@ -625,9 +631,41 @@ fn missing_sources_name_the_option_of_the_view() {
     );
     let h = hint(view(None));
     assert!(
-        h.ends_with("if the script needs it, add it to `packages.foo-sys.extraSources`"),
+        h.ends_with(
+            "if the script needs it, add `\"data/x.txt\"` to `packages.foo-sys.extraSources`"
+        ),
         "{h}"
     );
+}
+
+// deno: a script declares a file of the repository by an absolute path
+// into the view, from `CARGO_MANIFEST_DIR` and `..`.
+#[test]
+fn a_declared_store_path_in_the_view_is_the_repository() {
+    let t = TempDir::new("declared-abs");
+    let root = t.path().join("0000000000000000000000000000000a-source");
+    std::fs::create_dir_all(root.join("cli")).unwrap();
+    let mut r = unit(&root.join("cli"));
+    r.hints.view = Some(crate::spec::SourceView {
+        root: root.display().to_string(),
+        package_dir: "cli".into(),
+        removed: Vec::new(),
+        fallback: None,
+    });
+    let declared = format!("{}/cli/../Cargo.lock", root.display());
+    let s = judge_with(&r, 0, &format!("cargo::rerun-if-changed={declared}\n")).unwrap();
+    let m = &s.missing[0];
+    assert!(
+        m.hint
+            .ends_with("add `\"../Cargo.lock\"` to `packages.foo-sys.extraSources`"),
+        "{}",
+        m.hint
+    );
+    assert_eq!(
+        m.allow,
+        format!("{}/*-source/cli/../Cargo.lock", t.path().display())
+    );
+    assert_eq!(allow_pattern("data/x.txt"), "data/x.txt");
 }
 
 #[test]

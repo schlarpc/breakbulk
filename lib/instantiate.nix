@@ -116,6 +116,11 @@ rec {
       #   `sources` step (or `predictSources`) left out of the view of
       #   that key, the paths relative to the root (sourceViews.pipeline),
       #   for a hint when a unit fails reading one
+      # sources.fallbackRemoved."<key>" = [ … ]: for each key of `predicted`,
+      #   what the unit's own view left out, which it sees when prediction
+      #   falls back; `predicted."<key>".fellBack` ("true" or "false", IFD
+      #   mode; dynamic-derivation mode's outer derivation gives it) says
+      #   whether it did
       # sources.crates."<Cargo package id>" = fetched crate source
       sources ? { },
       # Tool name to a store path or a path inside one. Must include
@@ -187,6 +192,8 @@ rec {
       wrapperCargo = sources.wrapperCargo or { };
       predicted = sources.predicted or { };
       removed = sources.removed or { };
+      # Only those of keys here: instantiation names an input for each.
+      fallbackRemoved = lib.filterAttrs (k: _: predicted ? ${k}) (sources.fallbackRemoved or { });
       crates = sources.crates or { };
       spec =
         p:
@@ -234,6 +241,7 @@ rec {
           // lib.optionalAttrs (wrapperConfig != { }) { wrapperConfig = lib.attrNames wrapperConfig; }
           // lib.optionalAttrs (wrapperCargo != { }) { wrapperCargo = lib.attrNames wrapperCargo; }
           // lib.optionalAttrs (removed != { }) { inherit removed; }
+          // lib.optionalAttrs (fallbackRemoved != { }) { inherit fallbackRemoved; }
         )
       );
       toolchainsFile = toFile "toolchains.json" (
@@ -313,6 +321,9 @@ rec {
           d: ts: lib.mapAttrs' (t: v: lib.nameValuePair "test-src:${d}#${t}" v) ts
         ) workspaceTestTargets
         // lib.mapAttrs (_: p: p.value) predicted
+        // lib.mapAttrs' (k: p: lib.nameValuePair "fell-back:${k}" p.fellBack) (
+          lib.filterAttrs (k: _: fallbackRemoved ? ${k}) predicted
+        )
         // lib.mapAttrs' (d: v: lib.nameValuePair "wrapper-config:${d}" v) wrapperConfig
         // lib.mapAttrs' (d: v: lib.nameValuePair "wrapper-cargo:${d}" v) wrapperCargo
         // lib.mapAttrs' (id: v: lib.nameValuePair "crate:${id}" v) crates
@@ -515,6 +526,8 @@ rec {
       # outer derivation, which makes those views itself: `inputs` has
       # them too, but from import from derivation.
       predictedSpecs = lib.mapAttrs (_: p: p.spec) predicted;
+      # The keys whose `fell-back:<key>` input the outer derivation gives.
+      fellBackKeys = lib.attrNames fallbackRemoved;
     };
 
   # An input value, or an error when its string context depends on all

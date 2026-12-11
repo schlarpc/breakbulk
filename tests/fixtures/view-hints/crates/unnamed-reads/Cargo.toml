@@ -1,0 +1,4 @@
+[package]
+name = "unnamed-reads"
+version.workspace = true
+edition.workspace = true

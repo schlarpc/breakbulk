@@ -42,6 +42,7 @@ fn smoke_inputs() -> Inputs {
             wrapper_config: Default::default(),
             wrapper_cargo: Default::default(),
             removed: Default::default(),
+            fallback_removed: Default::default(),
             crates: Default::default(),
         },
         toolchains: Toolchains {
@@ -328,6 +329,7 @@ impl Resolve for RealPaths<'_> {
                 .get(&keys::src(dir))
                 .cloned()
                 .unwrap_or_default(),
+            fallback: None,
         }))
     }
 }
@@ -872,6 +874,36 @@ fn units_use_their_targets_view() {
         literal(RUN)
     );
     assert!(!literal(SCRIPT).contains("predicted"));
+    assert!(!literal(RUN).contains("fallback"));
+
+    // With what its own view left out: the run's view names it, and the
+    // input that says whether prediction fell back.
+    inputs
+        .sources
+        .fallback_removed
+        .insert(run.to_owned(), vec![removed("testsDir", "smokelib/tests")]);
+    let out = instantiate(&inputs).unwrap();
+    let Value::Parts { parts } = &out.units[RUN].attrs["BREAKBULK_UNIT"] else {
+        panic!()
+    };
+    let fell_back = keys::fell_back(run);
+    assert!(
+        parts
+            .iter()
+            .any(|p| matches!(p, Part::Input { input, .. } if *input == fell_back)),
+        "{parts:?}"
+    );
+    let text: String = parts
+        .iter()
+        .filter_map(|p| match p {
+            Part::Literal(l) => Some(l.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        text.contains(r#""removed":[{"paths":["smokelib/tests"],"step":"testsDir"}]"#),
+        "{text}"
+    );
 }
 
 /// Wrapper config files: a unit whose program chain names the workspace

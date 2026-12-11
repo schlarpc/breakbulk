@@ -11,6 +11,10 @@
 # `sources` function leaves out of its "build" view. `link-reads` includes
 # `src/data.txt`, a symbolic link to `shared/data.txt`: in its view the
 # link dangles, and the hint names the `extraSources` string to add.
+# `unnamed-reads`' test fails reading `shared/data.txt` without naming
+# it: the hint says what its run's view holds. `fallback-reads` is
+# `chosen-reads` with a `CARGO_MANIFEST_DIR` that makes source prediction
+# fall back: the hint names the `sources` function, not prediction.
 [workspace]
 resolver = "2"
 members = ["crates/*"]

@@ -368,25 +368,33 @@ let
       );
       # What each view left out, by key (instantiate's
       # `sources.removed`), for hints.
-      removed = lib.filterAttrs (_: r: r != [ ]) (
-        lib.concatMapAttrs (
-          dir: v:
-          let
-            at =
-              prefix: rs:
-              lib.mapAttrs' (
-                i: r: lib.nameValuePair (if i == "" then "${prefix}:${dir}" else "${prefix}:${dir}#${i}") r
-              ) rs;
-          in
-          at "src" v.removed.build // at "test-src" (v.removed.test or { })
-        ) keep
-      );
+      removed = lib.filterAttrs (_: r: r != [ ]) (byKey (v: v.removed) keep);
+      # For each predicted view, what the unit's own view left out, by key
+      # (instantiate's `sources.fallbackRemoved`): empty lists too, which
+      # say that the view is predicted.
+      fallbackRemoved = byKey (v: v.fallbackRemoved or { }) keep;
     };
+  # A package-view attribute (`{ build; test; }`, each by identity, `""`
+  # for the package's own) of each view of `views`, by instantiation key.
+  byKey =
+    field: views:
+    lib.concatMapAttrs (
+      dir: v:
+      let
+        at =
+          prefix: rs:
+          lib.mapAttrs' (
+            i: r: lib.nameValuePair (if i == "" then "${prefix}:${dir}" else "${prefix}:${dir}#${i}") r
+          ) rs;
+      in
+      at "src" ((field v).build or { }) // at "test-src" ((field v).test or { })
+    ) views;
   # Predicted views (`predictSources`), by instantiation key: `spec`, what
-  # breakbulk-predict narrows, and `value`, the view, from one
-  # derivation over every predicted view of the workspace (import from
-  # derivation; dynamic-derivation mode's outer derivation makes the views
-  # from the specs instead and never reads `value`). A view whose
+  # breakbulk-predict narrows; `value`, the view, from one derivation over
+  # every predicted view of the workspace (import from derivation); and
+  # `fellBack`, "true" when prediction fell back, from the same.
+  # Dynamic-derivation mode's outer derivation makes the views from the
+  # specs instead and never reads `value` or `fellBack`. A view whose
   # prediction falls back is the view it would have narrowed.
   specsByKey =
     field:
@@ -491,6 +499,7 @@ let
             }
           else
             spec.fallback;
+        fellBack = if predictResult.${key} ? view then "false" else "true";
       })
       (
         lib.filterAttrs (
@@ -868,7 +877,7 @@ let
         inherit (viewsFor kind) workspace workspaceTargets;
         inherit crates;
         predicted = predictedFor kind;
-        inherit (viewsFor kind) removed;
+        inherit (viewsFor kind) removed fallbackRemoved;
         wrapperConfig = wrapperConfigTrees;
         inherit wrapperCargo;
       }

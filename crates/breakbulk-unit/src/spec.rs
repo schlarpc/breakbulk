@@ -504,11 +504,20 @@ pub struct Hints {
     /// repository's `sysDefaults.buildScriptHints`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_script_hints: Option<String>,
+    /// For a compile for the build machine of a crate the plan also
+    /// compiles for the target: the `--cfg` flags of that copy that this
+    /// one lacks, the project's rustflags, which Cargo gives target units
+    /// only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub host_copy_cfgs: Vec<String>,
 }
 
 impl Hints {
     pub fn is_empty(&self) -> bool {
-        self.view.is_none() && self.repository_paths.is_empty() && self.build_script_hints.is_none()
+        self.view.is_none()
+            && self.repository_paths.is_empty()
+            && self.build_script_hints.is_none()
+            && self.host_copy_cfgs.is_empty()
     }
 }
 
@@ -604,7 +613,7 @@ pub struct RenderedCompile {
     pub seed: Option<String>,
 }
 
-pub use breakbulk_hints::{Removed, SourceView, package_name_version};
+pub use breakbulk_hints::{Fallback, Removed, SourceView, package_name_version};
 
 /// A repository path in a unit of a package outside the repository: Cargo
 /// config `[env]` with `relative = true`, or `build.rustflags`. Such a

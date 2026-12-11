@@ -330,7 +330,15 @@ the step that left it out:
 hint: `crates/app/docs/a.md` is under `crates/app/docs`, which is left out by `packages.app.sources.noDocs`; if the unit reads it, add it in an entry after that one, or change that entry
 ```
 
-For a step that returns a bare file set, breakbulk records the deepest
-directory that holds every file the step took away, so the hint names it
-for any missing path there. A path outside the package directory that no
-step left out gets a hint naming `extraSources` or `test.sourceScope`.
+For a step that returns a bare file set, breakbulk records the file it
+took away, `<dir>/**/*.<ext>` when the files share an extension, or else
+the deepest directory that holds them all, so the hint names it for any
+missing path it covers. A path outside the package directory that no
+step left out gets a hint naming `extraSources` or `test.sourceScope`,
+with the string to add, relative to the package directory.
+
+A test run that fails reading a file without naming it (`Os { code: 2,
+kind: NotFound, … }`) gets a hint that lists what its view holds of the
+repository. A read of anything else fails so; add what the test reads
+with `test.sourceScope`, or for the runs only as in
+[Data that only test runs read](#data-that-only-test-runs-read).

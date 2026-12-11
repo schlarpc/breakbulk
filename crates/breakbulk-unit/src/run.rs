@@ -198,6 +198,33 @@ pub struct MissingPathEntry {
     pub path: String,
     /// The option to add it to ([`path_hints`]).
     pub hint: String,
+    /// `declared` as a pattern of `buildScriptPaths.allow`
+    /// ([`allow_pattern`]).
+    pub allow: String,
+}
+
+/// `declared` as a pattern of `buildScriptPaths.allow` (a shell glob):
+/// with the hash of a store path as `*`, which the next edit of the
+/// repository changes.
+pub fn allow_pattern(declared: &str) -> String {
+    let is_hash = |c: &str| {
+        c.len() > 33
+            && c.as_bytes()[32] == b'-'
+            && c[..32]
+                .bytes()
+                .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
+    };
+    declared
+        .split('/')
+        .map(|c| {
+            if is_hash(c) {
+                format!("*{}", &c[32..])
+            } else {
+                c.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// The entries of `$flags/missing-paths.json`.
@@ -214,12 +241,16 @@ pub fn missing_path_entries(
             declared: m.declared.clone(),
             path: m.path.display().to_string(),
             hint,
+            allow: allow_pattern(&m.declared),
         })
         .collect()
 }
 
 /// One hint line per missing path. `view`: the run's source view, whose
-/// kind decides the option that adds a path inside it.
+/// kind decides the option that adds a path inside it. A path is the
+/// repository's when it is relative, or inside the view (a script may
+/// build an absolute path from `CARGO_MANIFEST_DIR` and `..`), or, without
+/// a view, inside the package directory.
 pub fn path_hints(
     package: &str,
     cwd: &Path,
@@ -227,24 +258,24 @@ pub fn path_hints(
     missing: &[MissingPath],
 ) -> Vec<String> {
     let opt = option_prefix(package);
+    let base = view.map_or(cwd, |v| Path::new(&v.root));
     missing
         .iter()
         .map(|m| {
-            let inside = Path::new(&m.declared).is_relative() || m.path.starts_with(cwd);
+            let inside = Path::new(&m.declared).is_relative() || m.path.starts_with(base);
             if inside {
                 let adds = match view {
                     Some(v) => {
                         let rel = m.path.strip_prefix(&v.root).unwrap_or(&m.path);
                         let rel = rel.display().to_string();
+                        // A build script is no test unit.
+                        let adds = view_hints::adds(&opt, v, &rel, false);
                         match view_hints::step_of(v, &rel) {
                             // A run's own view is predicted only when its run is.
                             Some(view_hints::PREDICT) => format!(
-                                "{}, or set `{opt}.predictSources.buildScriptRuns = false`",
-                                view_hints::adds(&opt, v, &rel)
+                                "{adds}, or set `{opt}.predictSources.buildScriptRuns = false`"
                             ),
-                            Some(_) => view_hints::adds(&opt, v, &rel),
-                            // A build script is no test unit.
-                            None => format!("add it to `{opt}.extraSources`"),
+                            _ => adds,
                         }
                     }
                     None => format!("add it to `{opt}.extraSources`"),
@@ -402,7 +433,7 @@ fn diagnostics(f: &Finished<'_>, parsed: Option<&BuildOutput>) -> String {
                 .into_iter()
                 .filter(|found| !declared.iter().any(|d| d == found.path()))
                 .collect();
-        hints.extend(view_hints::hint_lines(&f.run.package, view, &found));
+        hints.extend(view_hints::hint_lines(&f.run.package, view, &found, false));
     }
     hints.extend(crate::repository_paths::hints(
         &f.run.package,

@@ -132,10 +132,12 @@ let
       };
 
       # Predicted views are the outer derivation's to make (from their
-      # specs): their values in `base.inputs` come from import from
-      # derivation.
+      # specs), and whether each fell back its to say: their values in
+      # `base.inputs` come from import from derivation.
       values = lib.mapAttrs (_: util.devirtualize) (
-        removeAttrs base.inputs (lib.attrNames base.predictedSpecs)
+        removeAttrs base.inputs (
+          lib.attrNames base.predictedSpecs ++ map (k: "fell-back:${k}") base.fellBackKeys
+        )
       );
       valuesJson = lib.mapAttrs (k: v: {
         value = unsafeDiscardStringContext v;

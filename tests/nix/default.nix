@@ -402,6 +402,35 @@ let
     assert lib.assertMsg (
       "${views.normalized.src}" == "${views.normalized.testSrc}"
     ) "source-views: normalized's test view differs from its build view";
+    # What a bare file set's step left out: the file, a pattern for files
+    # of one extension, else their directory.
+    assert lib.assertMsg (
+      map bb.sourceViews.removedReport [
+        [ "c/x/a.txt" ]
+        [
+          "c/x/tests/s/a.snap"
+          "c/x/src/s/b.snap"
+        ]
+        [
+          "a.snap"
+          "c/b.snap"
+        ]
+        [
+          "c/x/a.snap"
+          "c/x/b.txt"
+        ]
+        [
+          "c/x/.a"
+          "c/x/.b"
+        ]
+      ] == [
+        "c/x/a.txt"
+        "c/x/**/*.snap"
+        "**/*.snap"
+        "c/x"
+        "c/x"
+      ]
+    ) "source-views: removedReport";
     pkgs.runCommand "source-views" { } ''
       r=${views.virtual-sub.runSrc}/virtual-sub
       test -d $r && test -z "$(ls -A $r)"         # the package directory, empty

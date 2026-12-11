@@ -27,7 +27,8 @@
 //! spec with `breakbulk_predict` and added as a `source` store path
 //! (recursive SHA-256), the path IFD mode's `builtins.path` gives the same
 //! tree, and becomes the value of its key. One whose prediction falls back
-//! is the view it narrows.
+//! is the view it narrows. Whether it fell back is the value of its
+//! `fell-back:<key>` (`keys::fell_back`), for the hints.
 //!
 //! `breakbulk-drv --predicted-paths <file> --out <file>`: the store path
 //! each predicted view of `<file>` (a list of `ViewSpec`s) would have,
@@ -281,7 +282,15 @@ async fn run() -> Res<()> {
 
     let tmp = std::env::var("TMPDIR").unwrap_or_else(|_| "/tmp".into());
     for (i, spec) in predict.iter().enumerate() {
-        let path = match outcome(spec) {
+        let outcome = outcome(spec);
+        values.insert(
+            breakbulk_instantiate::keys::fell_back(&spec.key),
+            InputValue {
+                context: Vec::new(),
+                value: matches!(outcome, Outcome::Fallback(_)).to_string(),
+            },
+        );
+        let path = match outcome {
             Outcome::Files(files) => {
                 let dir = std::path::Path::new(&tmp).join(format!("predicted-{i}"));
                 materialize(

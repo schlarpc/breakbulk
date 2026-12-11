@@ -682,14 +682,34 @@ rec {
     in
     lib.concatStringsSep "/" (go 0);
 
+  # What a step that returns a bare file set left out, from the files it
+  # took away (`gone`, relative paths): the file, for one; else, when
+  # they share an extension, `<dir>/**/*.<ext>` (breakbulk_hints::Report),
+  # with `dir` the deepest directory holding them; else that directory.
+  # Not the list of files: it would change with each file added under
+  # it, and the hint data is part of every unit. Not the directory alone
+  # when a pattern says more: a step that leaves out a kind of file
+  # (insta's `.snap` files) would otherwise claim every file there.
+  removedReport =
+    gone:
+    let
+      ext = p: builtins.match ".*[^/.]\\.([^./]+)" (baseNameOf p);
+      exts = lib.unique (map ext gone);
+      dir = commonDir (map dirOf gone);
+    in
+    if lib.length gone == 1 then
+      lib.head gone
+    else if lib.length exts == 1 && lib.head exts != null then
+      "${if dir == "" || dir == "." then "" else "${dir}/"}**/*.${lib.head (lib.head exts)}"
+    else
+      commonDir gone;
+
   # One unit's view (`descriptor`): every step in turn, from the empty
   # set. `files`, and `removed`: `{ step; paths; }` for each step that
   # left something out, the paths relative to the root. A step returns a
   # file set or `{ files; removed; }`; for a bare file set, what it left
-  # out is the deepest directory holding every file it took away (or the
-  # file): a list of every file would change with each file added under
-  # it, and the hint data is part of every unit. `name`: the package's,
-  # for errors.
+  # out is `removedReport` of the files it took away. `name`: the
+  # package's, for errors.
   pipeline =
     {
       name,
@@ -714,7 +734,7 @@ rec {
           explicit = builtins.isAttrs r && r ? files && fs.isFileset r.files && !(fs.isFileset r);
           files = if explicit then r.files else r;
           gone = map rel (fs.toList (fs.difference acc.files files));
-          removed = if explicit then r.removed or [ ] else lib.optional (gone != [ ]) (commonDir gone);
+          removed = if explicit then r.removed or [ ] else lib.optional (gone != [ ]) (removedReport gone);
         in
         if !(explicit || fs.isFileset r) then
           throw "breakbulk: packages.${name}.sources.${e.n} returned a ${typeOf r}, not a file set (lib.fileset) or { files; removed; }"
@@ -1101,6 +1121,9 @@ rec {
               ]
             else
               own.removed;
+          # What it sees in place of the predicted view when prediction
+          # falls back, its own view, left out; null when not predicted.
+          fallbackRemoved = if predicted then own.removed else null;
           # The view instantiation names for it, or null for the
           # package's.
           view =
@@ -1129,6 +1152,16 @@ rec {
         pkg:
         lib.listToAttrs (
           map (u: lib.nameValuePair u.ident u.removed) (filter (u: u.pkg == pkg && u.view != null) resolved)
+        );
+      # For each predicted view in `predicted` (not a `sourceOverlay`
+      # package's, whose fallback instantiation cannot learn), what the
+      # unit's own view left out, by identity.
+      fallbackRemovedOf =
+        pkg:
+        lib.listToAttrs (
+          map (u: lib.nameValuePair u.ident u.fallbackRemoved) (
+            filter (u: u.pkg == pkg && u.predicted && !overlaid) resolved
+          )
         );
 
       # Test runs: one binary's run view, or null for the test compiles'.
@@ -1198,6 +1231,15 @@ rec {
         }
         // removedOf "test";
       };
+      # For each predicted view, what the unit's own view left out, by
+      # package view and identity: what it sees when prediction falls
+      # back.
+      fallbackRemoved = lib.optionalAttrs predictOn (
+        {
+          build = fallbackRemovedOf "build";
+        }
+        // lib.optionalAttrs tested { test = fallbackRemovedOf "test"; }
+      );
     }
     // lib.optionalAttrs tested {
       testSrc = pkgView.test;

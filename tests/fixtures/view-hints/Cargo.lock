@@ -11,6 +11,10 @@ name = "doc-reads"
 version = "0.1.0"
 
 [[package]]
+name = "fallback-reads"
+version = "0.1.0"
+
+[[package]]
 name = "lib-reads"
 version = "0.1.0"
 
@@ -32,4 +36,8 @@ version = "0.1.0"
 
 [[package]]
 name = "test-reads"
+version = "0.1.0"
+
+[[package]]
+name = "unnamed-reads"
 version = "0.1.0"

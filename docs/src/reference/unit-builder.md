@@ -319,19 +319,39 @@ Unset `rerun-if-env-changed` variables come last:
 
 A unit of a repository package sees only its package's source view. When
 a compile, a build-script run, a doctest or a test run fails, its output
-is searched for paths: absolute, relative to the working directory, or
-as the remap names them (`crates/x/src/../../docs/a.md` in a rustc
-diagnostic). A source location (`src/lib.rs:3:5`) is not searched: it
-names a file that was read. A hint is added, naming the path relative to
-the repository root, for each path that does not exist and is
+is searched for paths, after its ANSI colour codes are taken out: a word
+with a `/`, absolute, relative to the working directory, or as the remap
+names it (`crates/x/src/../../docs/a.md` in a rustc diagnostic). These
+words are not searched:
+
+- a word with a `:` or an `@`: a source location (`src/lib.rs:3:5`,
+  which names a file that was read), a URL, a WIT name
+  (`wasi:http/types@0.2.12`);
+- the part of a glob from its first pattern on: `tests/data/*.toml` is
+  searched as `tests/data`.
+
+A relative word is also read relative to the package directory, as the
+arguments of a macro or a build script are (sqlx's
+`migrate!("./migrations")`), and relative to the repository root. A word
+that starts with `./` gets its hint from the package directory; any
+other word gets it from the working directory or the remap, and the two
+other readings only count when the path is there. A word whose path is
+there under any reading gets no hint. A path that is the end of another
+path the output names (`migrations` and `crates/x/migrations`) is the
+same file, and only the longer one gets a hint.
+
+A hint is added for each other path, naming it relative to the
+repository root, when it is
 
 - inside the package directory, going on with the end of the package
-  directory again (`crates/x/crates/x/tests/…`): a library that takes the
-  topmost directory with a `Cargo.toml` as the workspace root found the
-  package's own, so the hint names a
+  directory again (`crates/x/crates/x/tests/…`), in a message that says a
+  file was not found (on its line or the three lines after it): a
+  library that takes the topmost directory with a `Cargo.toml` as the
+  workspace root found the package's own, so the hint names a
   [`sources`](options/packages.md#packagesnamesources) entry adding the
   workspace's root `Cargo.toml`, as the curated snapbox entry does
-  ([Run snapshot tests](../how-to/snapshot-tests.md#snapbox-and-expect-test));
+  ([Run snapshot tests](../how-to/snapshot-tests.md#snapbox-and-expect-test)).
+  A diff or a warning that names such a path gets no hint;
 - under a path a step of the view's pipeline left out: "left out by
   `packages.<name>.sources.<entry>`", and to add the path in an entry
   after that one or change that entry. The unit's rendered view
@@ -339,44 +359,78 @@ the repository root, for each path that does not exist and is
   steps say what they took away (`package` the top-level `target/`,
   `.git` and `result` symlinks and nested members, `sourceScope` and
   `testsDir` the test-only paths, `targetRoots` the other targets'
-  roots, `runFiles` everything; `namedPaths` adds files only), and for a step that returns a bare file
-  set, the deepest directory that holds every file it took away. Of
-  several, the most specific path wins. In a predicted view, prediction
-  may have left out anything: the hint names
+  roots, `runFiles` everything; `namedPaths` adds files only). For a
+  step that returns a bare file set, it is the file it took away,
+  `<dir>/**/*.<ext>` when the files share an extension (insta's `.snap`
+  files: the hint says the path "matches" it), else the deepest
+  directory that holds them. Of several, the most specific path wins. In
+  a predicted view, prediction may have left out anything: the hint names
   [`predictSources.keep`](options/packages.md#packagesnamepredictsourceskeep),
-  saying that source prediction does not see files a proc macro or build
-  script reads. The path can come from another view of the package: a
-  library builds a path into its `tests/` from `CARGO_MANIFEST_DIR`, and
-  its test run reads it, so every unit also carries what the view of the
-  package's non-test units left out, for paths into that view;
+  saying that source prediction does not see files a proc macro, a build
+  script or a `macro_rules!` of another crate reads. A unit whose
+  prediction fell back sees its own view, and its hints are that view's
+  (`hints.view.fallback`). The path can come from another view of the
+  package: a library builds a path into its `tests/` from
+  `CARGO_MANIFEST_DIR`, and its test run reads it, so every unit also
+  carries what the view of the package's non-test units left out, for
+  paths into that view;
 - otherwise outside the package directory, in the unit's view:
   [`extraSources`](options/packages.md#packagesnameextrasources), or
   [`test.sourceScope`](options/packages.md#packagesnametestsourcescope)
-  for the package's test units only. A path in the package directory
-  that no step left out is missing from the repository too.
+  for the package's test units only (not for a build-script run, which
+  is none). A path in the package directory that no step left out is
+  missing from the repository too.
+
+A hint that names `extraSources`, `test.sourceScope` or
+`predictSources.keep` gives the string the option takes, relative to the
+package directory (`"../../notemap.json"`).
 
 A path that is a symbolic link of the view, or is under one, whose
 target is not there (a link in the package to a file outside it) gets
 the hint for the link's end instead, found by following the links in
 the sandbox: "`<link>` is a symbolic link to `<target>`", then the
-option as above, with the string it takes, relative to the package
-directory (`"../../CONTRIBUTORS"`). A link to a place outside the
-repository names
+option as above. A link to a place outside the repository names
 [`sourceOverlay`](options/packages.md#packagesnamesourceoverlay).
 
 A build-script run that succeeds without a `rerun-if-changed` path it
 declared names the step the same way, or `extraSources`; in a predicted
 view, `predictSources.keep` or
 [`predictSources.buildScriptRuns = false`](options/packages.md#packagesnamepredictsourcesbuildscriptruns).
+A declared path is the repository's when it is relative or inside the
+view (a script that declares `$CARGO_MANIFEST_DIR/../Cargo.lock`); any
+other names
+[`inputs`](options/packages.md#packagesnameinputs). Its entry in
+`missing-paths.json` also has the
+[`buildScriptPaths.allow`](options/packages.md#packagesnamebuildscriptpathsallow)
+pattern the check suggests, with a store path's hash as `*`.
 
 The unit cannot see the repository, so the hint says "if it is in the
 repository". A message without a path (`filetests: No such file or
-directory`) gets no hint. At most 10 paths are named; the rest are
-counted. Test runs get their hints from `breakbulk-hints`, a separate
-small binary run after a failed test with the run's log; it finds the
-view from the run's `CARGO_MANIFEST_DIR`. It is not part of
+directory`) gets no hint, but a failed test run whose output names no
+missing path and says that a file was not found (`No such file or
+directory`, `os error 2`, `kind: NotFound`) or that a `None` was
+unwrapped gets one that quotes that line, lists what its view holds of
+the repository (in each directory from the root to the package
+directory, every entry but the next one on the way, and the package
+directory), and names `test.sourceScope` and a run-only `sources` entry
+([Data that only test runs read](../how-to/filter-source.md#data-that-only-test-runs-read)).
+At most 10 paths are named; the rest are counted. Test runs get their
+hints from `breakbulk-hints`, a separate small binary run after a failed
+test with the run's log; it finds the view from the run's
+`CARGO_MANIFEST_DIR`. It is not part of
 `breakbulk-unit`, so with `ca` on a `breakbulk-unit` change does not
 re-run every test run.
+
+### A crate's copy for the build machine
+
+A crate that is both a normal dependency and a build-dependency (or a
+proc macro's dependency) compiles twice, once for each side. Cargo
+gives the project's rustflags to target units only
+([Cargo with `--target`](../explanation/trade-offs.md#cargo-with---target)).
+The rendered compile of the copy for the build machine lists the
+`--cfg` flags its copy for the target has and it lacks, features left
+out (`hints.hostCopyCfgs`). When it fails, the hint names the copy and
+those flags.
 
 ### Repository paths in registry and git crates
 

@@ -44,16 +44,16 @@
         set -euo pipefail
         mkdir -p $out
         : > $out/allowed
-        # package <TAB> version <TAB> platform <TAB> declared <TAB> hint, one
-        # per missing path.
+        # package <TAB> version <TAB> platform <TAB> declared <TAB> hint <TAB>
+        # allow pattern, one per missing path.
         for f in $(cat ${runs.runsFile}); do
           [ -e "$f/missing-paths.json" ] || continue
           ${jq} -r --slurpfile md "$f/metadata.json" \
-            '.[] | [$md[0].package, $md[0].version, $md[0].platform, .declared, .hint] | @tsv' "$f/missing-paths.json"
+            '.[] | [$md[0].package, $md[0].version, $md[0].platform, .declared, .hint, .allow] | @tsv' "$f/missing-paths.json"
         done | LC_ALL=C sort -u > missing
         bad=()
         declare -A allowItems=() suggested=()
-        while IFS=$'\t' read -r package version platform declared hint; do
+        while IFS=$'\t' read -r package version platform declared hint allow; do
           ok=0
           while IFS=$'\t' read -r ap av apath; do
             # Unquoted: a glob pattern.
@@ -70,7 +70,7 @@
             bad+=("$package $version ($where): $hint")
             if [ -z "''${suggested[$package/$declared]-}" ]; then
               suggested[$package/$declared]=1
-              allowItems[$package]+="$(${jq} -n --arg s "$declared" '$s') "
+              allowItems[$package]+="$(${jq} -n --arg s "$allow" '$s') "
             fi
           fi
         done < missing
@@ -85,5 +85,6 @@
           } >&2
           exit 1
         fi
+        exit 0
       '';
 }

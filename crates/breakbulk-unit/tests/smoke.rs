@@ -136,6 +136,7 @@ impl Resolve for Tokens<'_> {
             root: BB_SRC.into(),
             package_dir: dir.split(['#', '?']).next().unwrap_or(dir).to_owned(),
             removed: Vec::new(),
+            fallback: None,
         }))
     }
 }

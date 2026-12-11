@@ -20,7 +20,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 
 use breakbulk_format::rendered::{
-    DoctestConfig, DylibPath, OutDirRemove, OutputRule, Removed, SourceView, package_name_version,
+    DoctestConfig, DylibPath, Fallback, OutDirRemove, OutputRule, Removed, SourceView,
+    package_name_version,
 };
 use breakbulk_format::{
     CargoTarget, DEBUG_OUTPUT, EnvLayer, Graph, LayerValue, Plan, PlanKind, Platform, Reference,
@@ -112,6 +113,13 @@ pub mod keys {
     /// target (`custom-build/<name>`).
     pub fn run_target(target: &str) -> String {
         format!("run/{target}")
+    }
+    /// Whether the prediction of the view with key `view` fell back to
+    /// the unit's own view: `"true"` or `"false"`. Known only once the
+    /// prediction has run (IFD mode's predicted views, dynamic-derivation
+    /// mode's outer derivation), after units.json.
+    pub fn fell_back(view: &str) -> String {
+        format!("fell-back:{view}")
     }
     /// The identity of a package's doctest view, in place of a Cargo
     /// target's in [`of_target`].
@@ -253,12 +261,30 @@ impl<'a> Tokens<'a> {
     /// this unit, and, marked `elsewhere`, of the package's view for its
     /// non-test units, when that is another.
     pub(crate) fn removed(&self, package: &str, dir: &str) -> Vec<Removed> {
-        let removed = &self.inputs.sources.removed;
         let own = self.view_key(package, dir);
+        self.with_elsewhere(&own, dir, self.inputs.sources.removed.get(&own))
+    }
+
+    /// For a predicted view of `package`: whether its prediction fell
+    /// back, and what the unit's own view left out, as [`Self::removed`].
+    pub(crate) fn fallback(&self, package: &str, dir: &str) -> Option<Fallback> {
+        let own = self.view_key(package, dir);
+        let removed = self.inputs.sources.fallback_removed.get(&own)?;
+        Some(Fallback {
+            fell_back: self.input(keys::fell_back(&own)),
+            removed: self.with_elsewhere(&own, dir, Some(removed)),
+        })
+    }
+
+    /// `removed` (of the view `own`), and, marked `elsewhere`, what the
+    /// view of the non-test units of the package at `dir` left out, when
+    /// that is another.
+    fn with_elsewhere(&self, own: &str, dir: &str, removed: Option<&Vec<Removed>>) -> Vec<Removed> {
         let src = keys::src(dir);
-        let mut out = removed.get(&own).cloned().unwrap_or_default();
+        let mut out = removed.cloned().unwrap_or_default();
         if own != src {
-            out.extend(removed.get(&src).into_iter().flatten().map(|r| Removed {
+            let theirs = self.inputs.sources.removed.get(&src).into_iter().flatten();
+            out.extend(theirs.map(|r| Removed {
                 elsewhere: true,
                 ..r.clone()
             }));
@@ -631,6 +657,7 @@ impl Resolve for Tokens<'_> {
             root,
             package_dir: dir.to_owned(),
             removed: self.removed(unit.package(), dir),
+            fallback: self.fallback(unit.package(), dir),
         }))
     }
 }

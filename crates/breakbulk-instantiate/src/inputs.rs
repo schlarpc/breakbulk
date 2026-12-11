@@ -55,6 +55,11 @@ pub struct Sources {
     /// ([`breakbulk_format::Resolve::source_view`]).
     #[serde(default)]
     pub removed: BTreeMap<String, Vec<breakbulk_format::rendered::Removed>>,
+    /// For each predicted view, by key: what the unit's own view left
+    /// out, which it sees when prediction falls back. Whether it did is
+    /// the input [`crate::keys::fell_back`] of that key.
+    #[serde(default)]
+    pub fallback_removed: BTreeMap<String, Vec<breakbulk_format::rendered::Removed>>,
     /// Fetched crate sources, by Cargo package id.
     #[serde(default)]
     pub crates: BTreeSet<String>,
