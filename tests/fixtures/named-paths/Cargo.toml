@@ -1,0 +1,14 @@
+# Paths a target names, against the steps that take files out of its
+# view (`sources.testsDir`, `sources.targetRoots`). The library includes a
+# file under `examples/` with a literal path, and one under `tests/`
+# with a computed one (`extraSources` names it); bin `two` includes bin
+# `one`'s root; at run time, test `literal` reads bin `one`'s root from a
+# literal path, and test `computed` bin `two`'s from a computed one (a
+# `test.sourceScope` that holds the repository names it).
+[workspace]
+resolver = "2"
+members = ["np"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"

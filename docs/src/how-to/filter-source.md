@@ -144,12 +144,18 @@ modules = [
   relative to it (`""` for a package at the root) and `workspaceDir` the
   workspace's. `targets` lists the package's Cargo targets and
   `memberDirs` the workspace's members.
+- `references` lists the paths in the package that its `.rs` files name
+  with a literal string (`include_str!("…")`, `#[path = "…"]`,
+  `concat!(env!("CARGO_MANIFEST_DIR"), "…")`), as `{ from, to }`
+  relative to `root`.
 - Take `...`. breakbulk passes one more argument, so a step without
   `...` fails on its first use.
 
 The built-in steps come first: `package` (the package directory),
-`extraSources`, `sourceScope`, `testsDir`, `targetRoots` and `runFiles`,
-which the reference describes. A step of yours runs
+`testsDir`, `targetRoots`, `namedPaths`, `sourceScope`, `extraSources`
+and `runFiles`, which the reference describes. The ones that take files
+out run before the ones that add them, so a path your `extraSources` or
+`test.sourceScope` names is never taken out again. A step of yours runs
 after them; `after` and `before` place it elsewhere, and `null` removes
 any step:
 
@@ -311,8 +317,9 @@ packages.my-crate.sources.parserCases = { default, unit, cargoTarget, root, pack
 
 An edit there then rebuilds only the `parser` test and re-runs the
 package's tests. The other targets' roots are left out of each target's
-compiles already (the built-in `targetRoots` step). A unit whose view no
-step changes from its package's shares the package's view.
+compiles already (the built-in `targetRoots` step), unless a file of the
+target names one with a literal path (the `namedPaths` step). A unit
+whose view no step changes from its package's shares the package's view.
 
 ### When a unit misses a file
 

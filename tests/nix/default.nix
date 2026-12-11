@@ -565,6 +565,7 @@ let
             workspaceDir = "";
             targets = [ ];
             memberDirs = [ ];
+            references = [ ];
           };
         }) "evaluated"
       '';
@@ -572,7 +573,7 @@ let
     pkgs.runCommand "sources-sentinel"
       {
         nativeBuildInputs = [ pkgs.nix ];
-        without = expr "{ default, unit, test, cargoTarget, root, packageDir, workspaceDir, targets, memberDirs }: default";
+        without = expr "{ default, unit, test, cargoTarget, root, packageDir, workspaceDir, targets, memberDirs, references }: default";
         fewer = expr "{ default, unit }: default";
         withDots = expr "{ default, unit, ... }: default";
         passAsFile = [

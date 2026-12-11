@@ -37,13 +37,16 @@ let
   # the unexpected argument, so its name is the message.
   sentinel = "breakbulk: add ... to this function's arguments, as in { default, unit, ... }";
 
-  # The built-in entries, in their order.
+  # The built-in entries, in their order: the ones that take files out of
+  # the package directory before the ones that put back what its files or
+  # the user name, so that a named path is never taken out again.
   builtinNames = [
     "package"
-    "extraSources"
-    "sourceScope"
     "testsDir"
     "targetRoots"
+    "namedPaths"
+    "sourceScope"
+    "extraSources"
     "runFiles"
   ];
 in
@@ -241,6 +244,71 @@ rec {
     in
     lib.unique (filter keep (map util.normalizeRel (roots ++ dirs)));
 
+  # The paths inside the package directory that its Rust sources name
+  # with a literal string: `{ from; to; }`, relative to the root, `from`
+  # the `.rs` file and `to` the path it names (never the package
+  # directory itself). The string of `include!`, `include_str!` and
+  # `include_bytes!` and of `path = "…"` (`#[path]`, `cfg_attr`),
+  # relative to the file, and the one after `env!("CARGO_MANIFEST_DIR")`
+  # (in `concat!`), relative to the package. Read from the text, not
+  # parsed: a string in a comment counts too, which only keeps a file in
+  # a view. A file with no `include`, `path =` or `CARGO_MANIFEST_DIR` is
+  # not matched against the pattern, which is the slow part.
+  literalReferences =
+    {
+      root,
+      pkgDir,
+      memberDirs ? [ ],
+    }:
+    let
+      rs = fs.toList (
+        fs.intersection (packageFileset {
+          inherit root pkgDir memberDirs;
+        }) (fs.fileFilter (f: f.type == "regular" && f.hasExt "rs") (manifest.at root pkgDir))
+      );
+      tokens = [
+        "include"
+        "path ="
+        "path="
+        "CARGO_MANIFEST_DIR"
+      ];
+      ws = "[[:space:]]*";
+      lit = ''r?"([^"\\]*)"'';
+      pattern = lib.concatStringsSep "|" [
+        "include(_str|_bytes)?${ws}!${ws}[([{]${ws}${lit}"
+        "path${ws}=${ws}${lit}"
+        "CARGO_MANIFEST_DIR\"${ws}[])}]${ws},${ws}${lit}"
+      ];
+      inPackage = to: to != pkgDir && util.isUnder pkgDir to;
+      ofFile =
+        p:
+        let
+          from = util.normalizeRel (lib.path.removePrefix root p);
+          text = builtins.readFile p;
+          dir = util.normalizeRel (builtins.dirOf from);
+          named =
+            m:
+            let
+              g = i: lib.elemAt m i;
+            in
+            if g 1 != null then
+              (if lib.hasPrefix "/" (g 1) then null else util.joinRel dir (g 1))
+            else if g 2 != null then
+              (if lib.hasPrefix "/" (g 2) then null else util.joinRel dir (g 2))
+            else
+              util.joinRel pkgDir (g 3);
+        in
+        if builtins.replaceStrings tokens (map (_: "") tokens) text == text then
+          [ ]
+        else
+          map (to: { inherit from to; }) (
+            filter (to: to != null && inPackage to) (
+              map named (filter builtins.isList (builtins.split pattern text))
+            )
+          );
+    in
+    lib.concatMap ofFile rs;
+
   # The constructors of the built-in steps (`breakbulk.lib.sourceSteps`).
   # Each returns a step: a function of a descriptor and `default` to
   # `{ files; removed; }`, the file set and the paths (relative to the
@@ -378,6 +446,56 @@ rec {
           removed = excluded;
         };
 
+    # The package's files that the view's `.rs` files name with a literal
+    # path (`references`) put back, and what those name in turn. One step
+    # after the ones that take files out, not a check in each: a file one
+    # of them keeps for another file that a later one takes out would
+    # stay for nothing.
+    namedPaths =
+      {
+        default,
+        root,
+        packageDir,
+        memberDirs,
+        references,
+        ...
+      }:
+      let
+        at = p: fs.maybeMissing (manifest.at root p);
+        rel = p: util.normalizeRel (lib.path.removePrefix root p);
+        pkg = packageFileset {
+          inherit root memberDirs;
+          pkgDir = packageDir;
+        };
+        # The named files the view lacks, with their directories in the
+        # package, and the references that name one of them. A set, not
+        # a search of the list per reference: a directory reference can
+        # stand for thousands of files.
+        absent = map rel (
+          fs.toList (fs.difference (fs.intersection pkg (fs.unions (map (e: at e.to) references))) default)
+        );
+        upTo =
+          p: if p == packageDir || p == "" then [ ] else [ p ] ++ upTo (util.normalizeRel (builtins.dirOf p));
+        absentSet = lib.listToAttrs (map (p: lib.nameValuePair p null) (lib.concatMap upTo absent));
+        wanted = filter (e: absentSet ? ${e.to}) references;
+        present = map rel (fs.toList (fs.intersection default (fs.unions (map (e: at e.from) wanted))));
+        grow =
+          kept:
+          let
+            next = lib.unique (
+              map (e: e.to) (
+                filter (e: lib.elem e.from present || lib.any (k: util.isUnder k e.from) kept) wanted
+              )
+            );
+          in
+          if lib.length next == lib.length kept then kept else grow next;
+        kept = if wanted == [ ] then [ ] else grow [ ];
+      in
+      {
+        files = fs.union default (fs.intersection pkg (fs.unions (map at kept)));
+        removed = [ ];
+      };
+
     # Test runs see only `paths` (relative to the package directory);
     # null: every step's files. It may leave out anything: `""`.
     runFiles =
@@ -415,7 +533,7 @@ rec {
         package = steps.package { inherit extraFiles; };
         extraSources = steps.add (settings.extraSources or [ ]);
         sourceScope = steps.testScope (test.sourceScope or [ ]);
-        inherit (steps) testsDir targetRoots;
+        inherit (steps) testsDir targetRoots namedPaths;
         runFiles = steps.runFiles (test.runFiles or null);
       };
     in
@@ -821,6 +939,10 @@ rec {
         inherit name;
         inherit (es) entries removed;
       };
+      # One scan per package, shared by its units' descriptors.
+      references = literalReferences {
+        inherit root pkgDir memberDirs;
+      };
       descriptor = unit: test: cargoTarget: {
         inherit
           unit
@@ -828,6 +950,7 @@ rec {
           cargoTarget
           root
           memberDirs
+          references
           ;
         packageDir = pkgDir;
         workspaceDir = wsDir;

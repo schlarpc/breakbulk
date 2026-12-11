@@ -333,7 +333,7 @@ the repository root, for each path that does not exist and is
   steps say what they took away (`package` the top-level `target/`,
   `.git` and `result` symlinks and nested members, `sourceScope` and
   `testsDir` the test-only paths, `targetRoots` the other targets'
-  roots, `runFiles` everything), and for a step that returns a bare file
+  roots, `runFiles` everything; `namedPaths` adds files only), and for a step that returns a bare file
   set, the deepest directory that holds every file it took away. Of
   several, the most specific path wins. In a predicted view, prediction
   may have left out anything: the hint names

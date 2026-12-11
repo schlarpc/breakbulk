@@ -197,6 +197,7 @@ let
     ];
     sys-native = [ presetFixtures.repos.sysNativeCross ];
     target-views = [ repository.repos.targetViews ];
+    named-paths = [ repository.repos.namedPaths ];
     predict-sources = [ repository.repos.predictSources ];
     test-closure = [ dynamic.repos.test-closure ];
     test-control = [ dynamic.repos.test-control ];

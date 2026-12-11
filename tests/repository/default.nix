@@ -615,6 +615,10 @@ let
   editTestdata = "echo 42 >> proto/testdata/more.txt";
   includeFrom =
     file: "echo 'pub const DATA: &str = include_str!(\"../${file}\");' >> proto/src/lib.rs";
+  # The same read from a computed path, which the views do not see.
+  includeComputed =
+    file:
+    "echo 'pub const DATA: &str = include_str!(concat!(\"../\", \"${file}\"));' >> proto/src/lib.rs";
   protoLib = repo: (unitsNamed (inst repo) "build")."proto-0.1.0-lib";
 
   # --- target-views --------------------------------------------------------------
@@ -630,6 +634,29 @@ let
       ++ modules
     );
   targetViews = targetViewsRepo null [ ];
+
+  # --- named-paths ---------------------------------------------------------------
+
+  namedPathsRepo =
+    edit: modules:
+    mkRepo (if edit == null then fixtures + "/named-paths" else edited "named-paths" edit) (
+      [
+        (oneWs ".")
+        {
+          packages.np = {
+            extraSources = [ "tests/data.txt" ];
+            # The check reads a run's output.
+            test.postRun = ''cp "$log" "$out/log"'';
+          };
+        }
+      ]
+      ++ modules
+    );
+  # Without prediction, which reads past the steps, and without the
+  # `test.sourceScope` only test `computed` needs.
+  namedPathsOff =
+    edit: namedPathsRepo edit [ { workspaces.main.memberDefaults.predictSources.enable = false; } ];
+  namedPaths = namedPathsRepo null [ { packages.np.test.sourceScope = [ ".." ]; } ];
 
   # --- predict-sources -----------------------------------------------------------
 
@@ -881,6 +908,7 @@ in
       overrideRepo
       testOnly
       targetViews
+      namedPaths
       predictSources
       curatedKeeps
       viewHints
@@ -1454,7 +1482,7 @@ in
           "tv-0.1.0-test-y"
         ];
       };
-      reader = targetViewsRepo "echo '#[path = \"bar.rs\"] mod bar;' >> tv/tests/foo.rs" [ ];
+      reader = targetViewsRepo "echo 'include!(concat!(\"bar\", \".rs\"));' >> tv/tests/foo.rs" [ ];
       readerUnit = (unitsNamed (inst reader) "test")."tv-0.1.0-test-foo";
     in
     assert lib.assertMsg (
@@ -1481,6 +1509,52 @@ in
       ''
         grep -q 'test foo ... ok' $foo/log
         [ "$($tool/bin/tool)" = 43 ]
+        touch $out
+      '';
+
+  # Paths a target names win over the steps that take files out of its
+  # view. Without prediction, the files np's sources name with a literal
+  # path stay in the views of the units whose files name them: the
+  # library's `include_str!` of `examples/intro.md`, bin two's `include!`
+  # of bin one's root, test literal's `concat!(env!("CARGO_MANIFEST_DIR"),
+  # "/src/bin/one.rs")`. An edit to an example's root still changes no
+  # library, and one to bin two none of bin one's units. A computed path
+  # is in the view when an `extraSources` (the library's `tests/data.txt`)
+  # or `test.sourceScope` (test computed's bin two root) entry names it:
+  # the steps that take files out run before those that add them.
+  named-paths =
+    let
+      changedBy = edit: changedUnits (namedPathsOff null) (namedPathsOff edit);
+      got = {
+        example = changedBy "echo '// edited' >> np/examples/demo.rs";
+        intro = changedBy "echo edited >> np/examples/intro.md";
+        two = changedBy "echo '// edited' >> np/src/bin/two.rs";
+      };
+    in
+    assert lib.assertMsg (
+      got.example == [ "np-0.1.0-test-demo" ]
+    ) "named-paths: an edit to examples/demo.rs changed ${builtins.toJSON got.example}";
+    assert lib.assertMsg (lib.elem "np-0.1.0-lib" got.intro)
+      "named-paths: an edit to examples/intro.md changed ${builtins.toJSON got.intro}";
+    assert lib.assertMsg (
+      !(lib.elem "np-0.1.0-bin-one" got.two) && lib.elem "np-0.1.0-bin-two" got.two
+    ) "named-paths: an edit to src/bin/two.rs changed ${builtins.toJSON got.two}";
+    pkgs.runCommand "named-paths"
+      {
+        literal = (inst namedPaths).testRuns.np.literal;
+        computed = (inst namedPaths).testRuns.np.computed;
+        bins = namedPaths.workspaces.main.packages.np;
+        literalOff = (inst (namedPathsOff null)).testRuns.np.literal;
+        binsOff = (namedPathsOff null).workspaces.main.packages.np;
+      }
+      ''
+        grep -q 'test literal ... ok' $literal/log
+        grep -q 'test computed ... ok' $computed/log
+        grep -q 'test literal ... ok' $literalOff/log
+        for b in $bins $binsOff; do
+          [ "$($b/bin/one)" = '42 data' ]
+          [ "$($b/bin/two)" = '42 data' ]
+        done
         touch $out
       '';
 
@@ -1811,15 +1885,17 @@ in
         cp $clippy/units $out
       '';
 
-  # A library that reads a test-only path at compile time fails with a hint
-  # naming the option that keeps it; with `sources.testsDir = null` it
-  # builds, and so it does with source prediction.
+  # A library that reads a test-only path from a computed path at compile
+  # time fails with a hint naming the option that keeps it; with
+  # `sources.testsDir = null` it builds, and so it does with source
+  # prediction. From a literal path it builds as it is: the view keeps
+  # what its files name.
   test-only-hint =
     pkgs.runCommand "test-only-hint"
       {
         tests =
           expectFailure "test-only-tests"
-            (protoLib (testOnlyRepo (includeFrom "tests/fixtures/input.txt") [ ]))
+            (protoLib (testOnlyRepo (includeComputed "tests/fixtures/input.txt") [ ]))
             [
               "proto/tests/fixtures/input.txt"
               "which is left out by `packages.proto.sources.testsDir`"
@@ -1830,7 +1906,8 @@ in
               "proto/testdata/more.txt"
               "left out by `packages.proto.sources.sourceScope`"
             ];
-        optOut = protoLib (testOnlyRepo (includeFrom "tests/fixtures/input.txt") [ testOnlyOptOut ]);
+        named = protoLib (testOnlyRepo (includeFrom "tests/fixtures/input.txt") [ ]);
+        optOut = protoLib (testOnlyRepo (includeComputed "tests/fixtures/input.txt") [ testOnlyOptOut ]);
         # Source prediction reads the package's widest view: the read wins
         # over the `testsDir` step.
         predicted = protoLib (

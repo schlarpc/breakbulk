@@ -433,7 +433,8 @@ For tests:
   package's bins, examples, tests and benches, so an edit to
   `tests/foo.rs` rebuilds only that test, and an example edit rebuilds
   no library unless it re-runs the package's build script
-  (`sources.targetRoots`);
+  (`sources.targetRoots`); a file a target names with a literal path
+  stays in its view (`sources.namedPaths`);
 - [`sources`](../reference/options/packages.md#packagesnamesources)
   holds these as named steps, which a package can reorder, remove or add
   to.

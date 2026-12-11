@@ -80,11 +80,15 @@ changes only those units:
 | a path in [`test.sourceScope`](../reference/options/packages.md#packagesnametestsourcescope) | the same |
 | any other file of the package | the package and everything that depends on it |
 
-The cost is a second source view for such a package. Non-test code that
-reads a test-only path fails with a hint: at compile time
-(`include_str!("../tests/…")`), or at run time, when a library builds a
-path into `tests/` from `CARGO_MANIFEST_DIR` and the package's test
-reads it. That path is in the library's view, which has no `tests/`.
+The cost is a second source view for such a package. A file there that
+non-test code names with a literal path stays in its view
+(`include_str!("../tests/x.txt")`,
+`concat!(env!("CARGO_MANIFEST_DIR"), "/tests/x.txt")`): the
+`sources.namedPaths` step puts it back. Non-test code that reads a
+test-only path built any other way fails with a hint: at compile time,
+or at run time, when a library joins a path into `tests/` to
+`CARGO_MANIFEST_DIR` and the package's test reads it. That path is in
+the library's view, which has no `tests/`.
 Setting [`sources.testsDir = null`](../reference/options/packages.md#packagesnamesources)
 puts `tests/` back into every view.
 
@@ -106,10 +110,11 @@ the package's units that depend on it, as under Cargo, which re-runs a
 script on any edit to its package. With
 [`predictSources`](../reference/options/packages.md#packagesnamepredictsourcesenable)
 (on by default) and its `buildScriptRuns`, a run sees only its declared `rerun-if-changed` paths. Each target with such a view costs one more copy of the
-package in the store. A target that reads another target's root fails
-with a hint; `sources.targetRoots = null` gives every target the
-package's view again. With `predictSources`, the read is predicted and
-the target builds as it is.
+package in the store. A target that names another target's root with a
+literal path (`include!("./other.rs")`) keeps it in its view. One that
+reads it by a path built any other way fails with a hint;
+`sources.targetRoots = null` gives every target the package's view
+again.
 
 ## What has to be deterministic
 

@@ -490,7 +490,9 @@ directory, patches), at their original relative paths\. Strings
 are relative to the package directory, as every path of a
 package’s settings is\. The built-in entry
 ` sources.extraSources ` of [` sources `](\#packagesnamesources) adds them for every unit,
-and predicted views keep them (see ` predictSources.keep `)\.
+after the entries that take files out (` testsDir `,
+` targetRoots `), so a path inside the package is in every view
+too; predicted views keep them (see ` predictSources.keep `)\.
 An entry outside the repository, or one that does not exist,
 is an evaluation error\.
 A library, bin or build script that fails naming a path outside
@@ -996,6 +998,13 @@ unit’s descriptor:
  - ` targets `: every Cargo target of the package, as ` cargoTarget `\.
  - ` memberDirs `: the directories of the workspace’s members, relative
    to ` root `\.
+ - ` references `: the paths in the package directory that its ` .rs `
+   files name with a literal string, ` { from, to } `, relative to
+   ` root ` (` from ` the file): the string of ` include! `, ` include_str! `,
+   ` include_bytes! ` and ` path = "…" ` (` #[path] `), relative to the
+   file, and the one after ` env!("CARGO_MANIFEST_DIR") ` in ` concat! `,
+   relative to the package\. Read from the text, so a string in a
+   comment counts too\.
 
 A step must take ` ... `\. breakbulk passes one more argument, so
 that a step without ` ... ` fails on its first use, not when
@@ -1008,18 +1017,13 @@ The built-in entries, in order, each made by a constructor of
  - ` package `: the package directory, without its top-level
    ` target/ `, ` .git ` and ` result ` symlinks of ` nix build `, and
    without nested workspace members\.
- - ` extraSources `: [` extraSources `](\#packagesnameextrasources),
-   for every unit\.
- - ` sourceScope `: [` test.sourceScope `](\#packagesnametestsourcescope),
-   added for the test units and its paths inside the package
-   taken out for the others\.
  - ` testsDir `: the package’s ` tests/ ` directory taken out for
    its non-test units (the library, bins, the build script and
    its run), so a fixture edit there rebuilds no library, bin or
    product\. Set it to ` null ` when one of them reads from ` tests/ `
-   (` include_str!("../tests/…") `, a build script that generates
-   tests from fixtures, a library that builds a path into
-   ` tests/ ` from ` CARGO_MANIFEST_DIR ` that the tests read)\.
+   by a path ` namedPaths ` does not see (a build script that
+   generates tests from fixtures, a library that joins a path
+   into ` tests/ ` to ` CARGO_MANIFEST_DIR `)\.
  - ` targetRoots `: for one Cargo target’s compiles, the crate
    roots of the package’s other bins, examples, tests and
    benches taken out (a root ` <dir>/main.rs ` outside ` src/ `,
@@ -1028,8 +1032,19 @@ The built-in entries, in order, each made by a constructor of
    script, the ` examples/ ` and ` benches/ ` directories\. So an
    edit to ` tests/foo.rs ` rebuilds only that test\. Shared files,
    such as ` tests/common/mod.rs `, stay\. Set it to ` null ` when a
-   target reads another target’s root (` #[path = "../other.rs"] `,
-   a library that ` include_str! `s an example)\.
+   target reads another target’s root by a path ` namedPaths `
+   does not see\.
+ - ` namedPaths `: the package’s files that the view’s ` .rs ` files
+   name with a literal path (` references `) put back, and what
+   those name in turn: a library’s
+   ` include_str!("../examples/a.md") `, a bin’s
+   ` include!("./other.rs") `, a test’s
+   ` concat!(env!("CARGO_MANIFEST_DIR"), "/src/main.rs") `\.
+ - ` sourceScope `: [` test.sourceScope `](\#packagesnametestsourcescope),
+   added for the test units and its paths inside the package
+   taken out for the others\.
+ - ` extraSources `: [` extraSources `](\#packagesnameextrasources),
+   for every unit\.
  - ` runFiles `: [` test.runFiles `](\#packagesnametestrunfiles), for
    test runs\.
 
@@ -1774,7 +1789,10 @@ units (the library, bins, build script)\. Either way, editing
 it rebuilds only this package’s test units and re-runs its
 tests\. The package’s ` tests/ ` directory is in this scope too
 (the built-in entry ` sources.testsDir `)\. The built-in entry
-` sources.sourceScope ` of [` sources `](\#packagesnamesources) applies it\. An entry
+` sources.sourceScope ` of [` sources `](\#packagesnamesources) applies it, after the
+entries that take files out (` testsDir `, ` targetRoots `), so a
+test compile sees every path it names, another target’s root
+too\. An entry
 outside the repository, or one that does not exist, is an
 evaluation error\. A test unit or
 test run that fails naming a path outside its source view ends
