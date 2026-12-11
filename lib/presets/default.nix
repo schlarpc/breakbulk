@@ -103,7 +103,7 @@ let
     llvmPackages = "set `workspaces.<ws>.toolchain.facts.llvmPackages`";
     wasiSdkVersion = "set `workspaces.<ws>.toolchain.facts.wasiSdkVersion`";
     packageSet = "set `targets.<triple>.packageSet`";
-    workspace = "the preset gets the workspace's tools from mkRepository";
+    workspace = "the preset gets the workspace's tools and lock from mkRepository";
   };
 
   # Definitions `attrs` with every value failing with `msg` unless
@@ -183,6 +183,11 @@ let
       ;
   };
   inherit (linkers) chooseLinker;
+
+  # bindgen's libclang (./libclang.nix): one function for every preset
+  # that sets it.
+  libclangChoice = import ./libclang.nix { inherit lib; };
+  inherit (libclangChoice) chooseLibclang;
 
   # The test runner choice (./runner.nix): one function for every preset.
   runnerChoice = import ./runner.nix { inherit lib runners; };
@@ -445,6 +450,7 @@ let
         linkerKind ? null,
         kinds,
         facts,
+        workspace,
         wine ? pkgs.wineWow64Packages.minimal,
         ...
       }:
@@ -493,11 +499,14 @@ let
           "-isystem"
           d
         ]) incdirs;
+        bindgen.libclang = mkDefault (chooseLibclang {
+          inherit pkgs llvm;
+          lock = workspace.lock or null;
+        });
         rustflags =
           map (d: "-Lnative=${d}") libdirs ++ (staticLinking { inherit traits crtStatic; }).rustflags;
         env =
           defaultEnv {
-            LIBCLANG_PATH = "${lib.getLib llvm.libclang}/lib";
             RC = "${tools}/llvm-rc";
             RCFLAGS = lib.concatMapStringsSep " " (d: "/I ${d}") incdirs;
             LIB = lib.concatStringsSep ";" libdirs;
@@ -652,6 +661,7 @@ let
         appleSdk
         linkers
         chooseRunner
+        chooseLibclang
         guard
         stageHelpers
         ;
@@ -731,8 +741,10 @@ in
       targetPkgsFor
       chooseLinker
       chooseRunner
+      chooseLibclang
       staticLinking
       ;
+    inherit (libclangChoice) bindgenLimits;
     inherit (linkers)
       linkerKind
       linkerFeatures

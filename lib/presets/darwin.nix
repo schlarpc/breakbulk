@@ -43,6 +43,7 @@
   appleSdk,
   linkers,
   chooseRunner,
+  chooseLibclang,
   guard,
   stageHelpers,
 }:
@@ -58,6 +59,7 @@
   kinds,
   toolchain,
   facts,
+  workspace,
   ...
 }:
 let
@@ -184,6 +186,10 @@ guard (traits.isApple && traits.os == "macos")
           cflags = sysrootFlags;
           cxxflags = sysrootFlags;
           bindgen.extraClangArgs = sysrootFlags;
+          bindgen.libclang = mkDefault (chooseLibclang {
+            inherit pkgs llvm;
+            lock = workspace.lock or null;
+          });
           rustflags = [
             "-C"
             "split-debuginfo=packed"
@@ -192,7 +198,6 @@ guard (traits.isApple && traits.os == "macos")
             lib.mapAttrs (_: mkDefault) (
               {
                 SDKROOT = "${sdkPackage}";
-                LIBCLANG_PATH = "${lib.getLib llvm.libclang}/lib";
               }
               // lib.optionalAttrs (deploymentTarget != null) {
                 MACOSX_DEPLOYMENT_TARGET = deploymentTarget;

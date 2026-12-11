@@ -173,8 +173,10 @@ let
       toolchain ? { },
       modules ? [ ],
       specialArgs ? { },
-      # The workspace the spec is for, `{ name; tools; }` (mkRepository
-      # passes it), or null: presets read its tools (wasmWeb's runner).
+      # The workspace the spec is for, `{ name; tools; lock; }`
+      # (mkRepository passes it; `lock` its Cargo.lock entries), or null:
+      # presets read its tools (wasmWeb's runner) and its lock (the
+      # libclang choice).
       workspace ? null,
     }:
     let

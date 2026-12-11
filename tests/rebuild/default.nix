@@ -148,6 +148,7 @@ let
     manifest-dir = [ dynamic.repos.manifest-dir ];
     missing-input = [ repository.repos.provided ];
     msvc = [ presetFixtures.repos.msvc ];
+    msvc-old-bindgen = [ presetFixtures.repos.msvcOldBindgen ];
     multi-ws = [ repository.repos.multiWs ];
     nested-cargo = [ dynamic.repos.nested-cargo ];
     nextest = [ dynamic.repos.nextest ];

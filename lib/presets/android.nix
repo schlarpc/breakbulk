@@ -155,12 +155,12 @@ guard traits.isAndroid "breakbulk.presets.android: `${triple}` is not an Android
         "--target=${target}"
         "--sysroot=${tc}/sysroot"
       ];
+      bindgen.libclang = mkDefault tc;
       env = lib.mapAttrs (_: mkDefault) {
         # Where build systems look for the NDK (cmake's Android toolchain
         # file, ndk-build, cargo-ndk's conventions).
         ANDROID_NDK_ROOT = "${ndkPackage}";
         ANDROID_NDK_HOME = "${ndkPackage}";
-        LIBCLANG_PATH = "${tc}/lib";
         CLANG_PATH = "${tc}/bin/clang";
       };
       stages.bundleLibraries = {

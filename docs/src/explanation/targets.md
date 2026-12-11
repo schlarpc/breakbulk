@@ -178,6 +178,9 @@ The `windows` preset packages the usual MSVC cross setup:
 - `lld-link` for linking;
 - `clang-cl` and `llvm-lib` for C code, with the SDK's include paths for
   cc (`-imsvc`) and for bindgen (`-isystem`);
+- the libclang of the same LLVM for bindgen, or an older one when
+  `Cargo.lock` has a bindgen release that cannot read it (bindgen before
+  0.72.1 with libclang 22 or later);
 - `RC` and `LIB` for resource compilers;
 - optional static CRT (`crtStatic`);
 - wine as the test runner.

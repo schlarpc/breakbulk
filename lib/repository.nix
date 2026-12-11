@@ -930,6 +930,7 @@ let
   workspaceArgOf = wsName: {
     name = wsName;
     tools.wasmBindgen = wasmBindgenOf wsName;
+    lock = locks.${wsName};
   };
   # The workspace's host spec (`workspaces.<ws>.host`).
   hostOf =

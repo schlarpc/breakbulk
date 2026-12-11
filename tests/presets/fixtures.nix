@@ -30,6 +30,8 @@
 #   debug-outputs     a plain Linux release plan: no unit and no `linked`
 #                     stage has a `debug` output
 #   msvc-debug-outputs  msvc release: every linked target unit has one
+#   msvc-old-bindgen  bindgen 0.70.1 under the msvc preset with rustc 1.99
+#                     (LLVM 23): the bindings keep their layout
 #   cross-lto         linux { crossLanguageLto = true; }: the build
 #                     script's C is bitcode, and lld inlines it into its
 #                     Rust caller (the plain linux preset does not); the
@@ -59,9 +61,15 @@ let
       preset,
       toolchain ? { },
       modules ? [ ],
+      workspace ? null,
     }:
     (breakbulk.evalTargetSpec {
-      inherit pkgs triple toolchain;
+      inherit
+        pkgs
+        triple
+        toolchain
+        workspace
+        ;
       modules = [ { inherit preset; } ] ++ modules;
     }).config;
 
@@ -612,6 +620,23 @@ let
       });
     }
   ];
+  # bindgen 0.70.1, which reads libclang 21 and older only, under the
+  # msvc preset with rustc 1.99 (LLVM 23): the preset gives its runs
+  # nixpkgs' libclang 21, where the fixture with bindgen 0.72.1 keeps
+  # rustc's.
+  msvcOldBindgen = mkRepo (fixtures + "/msvc-old-bindgen") [
+    {
+      workspaces.main = {
+        toolchain = {
+          rustc = msvcRust;
+          cargo = msvcRust;
+        };
+        targets.x86_64-pc-windows-msvc = { };
+        variants.default.profile = "release";
+      };
+      targets.x86_64-pc-windows-msvc.preset = presets.windows { inherit sdk; };
+    }
+  ];
   msvcChecks =
     let
       t = triple: msvc.workspaces.main.target.${triple};
@@ -751,6 +776,17 @@ let
         grep -qi 'PE32+ executable.*\(aarch64\|arm64\)' $out
       '';
       msvc-post-link = msvcPostLinkCheck;
+      # The bindings' layout assertions compile, and the struct has C's
+      # size.
+      msvc-old-bindgen =
+        let
+          o = msvcOldBindgen.workspaces.main.target.x86_64-pc-windows-msvc;
+        in
+        pkgs.runCommand "msvc-old-bindgen" { } ''
+          ${lib.escapeShellArgs o.runner} ${o.packages.old-bindgen}/bin/old-bindgen.exe > out.txt
+          tr -d '\r' < out.txt | tee $out
+          grep -qxF 'pair: size=16 sum=42' $out
+        '';
     };
 
   # --- post-link on msvc ---------------------------------------------------------
@@ -1658,6 +1694,45 @@ let
             };
           in
           lib.elem "target-feature=+crt-static" p.rustflags;
+        # bindgen's libclang: rustc's LLVM's (22), unless the workspace
+        # locks a bindgen before 0.72.1, which gets nixpkgs' 21; a
+        # target's own `bindgen.libclang` wins.
+        msvcLibclang =
+          let
+            libclangPath =
+              lock: modules:
+              (presetSpec {
+                triple = "x86_64-pc-windows-msvc";
+                toolchain.facts.llvmMajor = 22;
+                workspace = lib.mapNullable (l: {
+                  name = "main";
+                  lock = l;
+                }) lock;
+                preset = presets.windows {
+                  sdk = {
+                    includeDirs = [ "/inc" ];
+                    libDirs.x86_64 = [ "/lib" ];
+                  };
+                };
+                inherit modules;
+              }).cEnv.LIBCLANG_PATH;
+            bindgen = version: [
+              {
+                name = "bindgen";
+                inherit version;
+              }
+            ];
+            # `/nix/store/…-clang-21.1.8-lib/lib` -> "21"
+            major =
+              lock: lib.versions.major (lib.last (lib.splitString "-clang-" (discard (libclangPath lock [ ]))));
+          in
+          lib.all lib.id [
+            (major null == "22")
+            (major (bindgen "0.72.1") == "22")
+            (major (bindgen "0.70.1" ++ bindgen "0.72.1") == "21")
+            (major (bindgen "0.69.5") == "21")
+            (libclangPath (bindgen "0.70.1") [ { bindgen.libclang = "/own"; } ] == "/own/lib")
+          ];
       };
       failed = lib.attrNames (lib.filterAttrs (_: ok: !ok) checks);
     in
@@ -1676,6 +1751,7 @@ in
       crossDoctests
       msvc
       msvcPostLink
+      msvcOldBindgen
       crossLto
       crossLtoLld
       crossLtoOff

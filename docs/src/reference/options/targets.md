@@ -91,6 +91,35 @@ list of string
 *Declared by:*
  - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
 
+## `targets.<name>.bindgen.libclang`
+
+The libclang bindgen loads in this target’s build-script runs: a
+package or directory whose ` lib ` directory holds it
+(` LIBCLANG_PATH `)\. The presets that set it pick the libclang of
+the LLVM they compile C with, unless the workspace’s
+` Cargo.lock ` has a bindgen release that cannot read it
+(` presetHelpers.chooseLibclang `)\. ` null `: none is set, and
+clang-sys searches (an input such as
+` rustPlatform.bindgenHook ` sets one)\.
+
+*Type:*
+null or package or string
+
+*Default:*
+
+```nix
+null
+```
+
+*Example:*
+
+```nix
+lib.getLib pkgs.llvmPackages_21.libclang
+```
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
 ## `targets.<name>.canRunTests`
 
 Whether this target’s test binaries can run here, through

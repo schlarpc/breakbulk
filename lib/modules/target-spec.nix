@@ -223,12 +223,27 @@ in
       default = [ ];
       description = "Extra libclang arguments for bindgen (`BINDGEN_EXTRA_CLANG_ARGS_<triple>`).";
     };
+    bindgen.libclang = mkOption {
+      type = types.nullOr (types.either types.package types.str);
+      default = null;
+      example = lib.literalExpression "lib.getLib pkgs.llvmPackages_21.libclang";
+      description = ''
+        The libclang bindgen loads in this target's build-script runs: a
+        package or directory whose `lib` directory holds it
+        (`LIBCLANG_PATH`). The presets that set it pick the libclang of
+        the LLVM they compile C with, unless the workspace's
+        `Cargo.lock` has a bindgen release that cannot read it
+        (`presetHelpers.chooseLibclang`). `null`: none is set, and
+        clang-sys searches (an input such as
+        `rustPlatform.bindgenHook` sets one).
+      '';
+    };
     cEnv = mkOption {
       type = types.raw;
       internal = true;
       visible = false;
       readOnly = true;
-      description = "The per-target variables cc-rs and bindgen read, from `cc`, `cxx`, `ar`, `cflags`, `cxxflags` and `bindgen.extraClangArgs`.";
+      description = "The per-target variables cc-rs and bindgen read, from `cc`, `cxx`, `ar`, `cflags`, `cxxflags`, `bindgen.extraClangArgs` and `bindgen.libclang`.";
     };
     rustflags = mkOption {
       type = types.listOf types.str;
@@ -430,6 +445,9 @@ in
       }
       // lib.optionalAttrs (config.bindgen.extraClangArgs != [ ]) {
         "BINDGEN_EXTRA_CLANG_ARGS_${e}" = flags config.bindgen.extraClangArgs;
+      }
+      // lib.optionalAttrs (config.bindgen.libclang != null) {
+        LIBCLANG_PATH = "${config.bindgen.libclang}/lib";
       };
     linkerKinds = lib.mapAttrs (
       _: lib.mapAttrs (_: lib.mkDefault)

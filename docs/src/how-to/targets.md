@@ -625,6 +625,27 @@ cargo update -p cc
 The same applies to every target with `+crt-static`, such as
 `linuxStatic`. The build-script failure's hint says this.
 
+### bindgen's libclang
+
+bindgen runs on libclang. The `windows` preset gives it the libclang of
+the LLVM that compiles your C code, the one that matches rustc. bindgen
+before 0.72.1 cannot read libclang 22 and later correctly: a struct
+that a header declares before its definition comes out empty
+(`pub _address: u8`), and the compile then fails in the bindings'
+layout assertions
+(``error[E0080]: attempt to compute `1_usize - 184_usize` ``). So when
+`Cargo.lock` has such a bindgen, the preset gives bindgen nixpkgs'
+newest libclang that it can read (21). The `darwin` preset does the
+same. To choose another libclang, set it on the target:
+
+```nix
+targets.x86_64-pc-windows-msvc.bindgen.libclang =
+  pkgs.lib.getLib pkgs.llvmPackages_21.libclang;
+```
+
+`packages.<name>.env.LIBCLANG_PATH` (the directory that holds
+`libclang.so`) sets it for one package only.
+
 Tests run under wine. See [Targets and
 toolchains](../explanation/targets.md#windows-msvc) for what the preset
 sets up.

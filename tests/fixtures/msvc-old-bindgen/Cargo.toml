@@ -1,0 +1,12 @@
+[package]
+name = "old-bindgen"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[build-dependencies]
+# Before 0.72.1: it reads libclang 21 and older only.
+bindgen = { version = "=0.70.1", default-features = false, features = ["runtime"] }
+
+# Its own workspace (tests/fixtures/msvc-old-bindgen).
+[workspace]
