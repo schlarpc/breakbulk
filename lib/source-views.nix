@@ -280,6 +280,30 @@ rec {
         "CARGO_MANIFEST_DIR\"${ws}[])}]${ws},${ws}${lit}"
       ];
       inPackage = to: to != pkgDir && util.isUnder pkgDir to;
+      # `to` up to its first symbolic link: a file set holds the link
+      # itself and takes no path through one. Not followed: the views
+      # never follow links, and the hints name a link's end.
+      unlinked =
+        to:
+        let
+          parts = lib.splitString "/" (util.relativeTo to pkgDir);
+          go =
+            dir: rest:
+            if rest == [ ] then
+              dir
+            else
+              let
+                next = util.joinRel dir (lib.head rest);
+                type = (readDir (manifest.at root dir)).${lib.head rest} or null;
+              in
+              if type == "symlink" then
+                next
+              else if type == "directory" then
+                go next (lib.tail rest)
+              else
+                util.joinRel dir (lib.concatStringsSep "/" rest);
+        in
+        go pkgDir parts;
       ofFile =
         p:
         let
@@ -301,11 +325,16 @@ rec {
         if builtins.replaceStrings tokens (map (_: "") tokens) text == text then
           [ ]
         else
-          map (to: { inherit from to; }) (
-            filter (to: to != null && inPackage to) (
-              map named (filter builtins.isList (builtins.split pattern text))
-            )
-          );
+          map
+            (to: {
+              inherit from;
+              to = unlinked to;
+            })
+            (
+              filter (to: to != null && inPackage to) (
+                map named (filter builtins.isList (builtins.split pattern text))
+              )
+            );
     in
     lib.concatMap ofFile rs;
 
