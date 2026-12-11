@@ -62,8 +62,20 @@ let
     );
   # The table's references; it names more than a dozen.
   tableRefs = lib.filter (r: r.file == "sysDefaults.buildScriptHints") refs;
-  # An option, or a submodule holding options (`roots`).
-  exists = p: lib.elem p options || lib.any (lib.hasPrefix "${p}.") options;
+  # Attribute-set options whose entries are free-form names rather than
+  # options (`env`, not `packages`).
+  freeForm = lib.filter (
+    o:
+    lib.hasInfix "attribute set of" repo.optionsDoc.optionsNix.${o}.type
+    && !(lib.any (lib.hasPrefix "${o}.<name>") options)
+  ) options;
+  # An option, a submodule holding options (`roots`), or an entry of a
+  # free-form attribute set (`env.LIBCLANG_PATH`).
+  exists =
+    p:
+    lib.elem p options
+    || lib.any (lib.hasPrefix "${p}.") options
+    || lib.any (o: lib.hasPrefix "${o}." p) freeForm;
   missing = lib.filter (r: !(exists r.path)) refs;
   report = lib.concatStringsSep "\n" (lib.unique (map (r: "${r.file}: ${r.path}") missing));
 in
