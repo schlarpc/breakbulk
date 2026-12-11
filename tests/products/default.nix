@@ -182,8 +182,8 @@
 #                    project's `build.rustflags`: the cfg reaches the
 #                    target copy only (the product prints both copies'
 #                    values); the clippy variant (`-D warnings`) fails the
-#                    host copy on an unused variable, with a hint naming
-#                    the cfg the host copy lacks, and
+#                    host copy on an unused variable, with a hint saying
+#                    the host copy lacks the project's rustflags, and
 #                    `packages.runtime.variant.clippy.forHost.env.CLIPPY_ARGS`
 #                    lets it pass, leaving the target copy and the default
 #                    variant's units unchanged
@@ -2650,8 +2650,8 @@ in
           "unused variable: `n`"
           "-D unused-variables"
           # The hint names the copy and the cfg it lacks.
-          "hint: this is the copy of `runtime` for the build machine"
-          "compiled without `--cfg app_unstable`, which its copy for the target has"
+          "hint: `runtime` is compiled here for the build machine"
+          "without the project's rustflags"
         ];
         target = runtimeLib clippyHost "clippy" "target";
         fixed = clippyHostFixed.workspaces.main.target.${native}.variants.clippy.check;

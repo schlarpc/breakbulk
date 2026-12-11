@@ -30,7 +30,9 @@ use crate::directives::BuildOutput;
 use crate::env::{CFlags, Outer, capture_layer, layered};
 use crate::process::{command, describe_status, shell_words};
 use crate::run::option_prefix;
-use crate::spec::{FileMatch, OutputInto, OutputRule, RenderedArg, RenderedCompile, SpliceKind};
+use crate::spec::{
+    FileMatch, OutputInto, OutputRule, Platform, RenderedArg, RenderedCompile, SpliceKind,
+};
 use crate::splice::{expand_args, expand_dylib_path, expand_env};
 use crate::{Error, io_err, manifest, read_directives, repository_paths, view_hints};
 
@@ -548,23 +550,22 @@ pub fn bindgen_layout_hint(package: &str, printed: &str) -> Option<String> {
     })
 }
 
-/// A hint for a compile for the build machine of a crate that the plan
-/// also compiles for the target with the `--cfg` flags `cfgs`, which this
-/// copy lacks: code behind one of them fails here and nowhere else.
-pub fn host_copy_hint(crate_name: &str, cfgs: &[String]) -> Option<String> {
-    if cfgs.is_empty() {
-        return None;
-    }
-    let flags: Vec<String> = cfgs.iter().map(|c| format!("`--cfg {c}`")).collect();
-    Some(format!(
-        "this is the copy of `{crate_name}` for the build machine (as a build-dependency, or a \
-         dependency of one or of a proc macro), compiled without {}, which its copy for the \
-         target has: breakbulk passes `--target`, and Cargo then gives the project's rustflags \
-         to target units only (\"Cargo with `--target`\" in explanation/trade-offs.md). If the \
-         error is in code behind one of them, make that code compile without it; for a lint, \
-         that page shows how to give the host units of a clippy variant other arguments",
-        flags.join(", ")
-    ))
+/// A hint for a failed compile of a repository package for the build
+/// machine: it has none of the project's rustflags, so code behind a
+/// project `--cfg` fails here and nowhere else. Not the flags its copy for
+/// the target has: they would make the target's rustflags part of this
+/// unit, and changing one would rebuild every host unit.
+pub fn host_copy_hint(crate_name: &str, platform: Platform, in_repository: bool) -> Option<String> {
+    (platform == Platform::Host && in_repository).then(|| {
+        format!(
+            "`{crate_name}` is compiled here for the build machine (a build script, a proc macro, \
+             or a dependency of one), without the project's rustflags: breakbulk passes \
+             `--target`, and Cargo then gives them to target units only (\"Cargo with \
+             `--target`\" in explanation/trade-offs.md). If the error is in code behind a \
+             `--cfg` the project sets, make that code compile without it; for a lint, that page \
+             shows how to give the host units of a clippy variant other arguments"
+        )
+    })
 }
 
 /// The whole `compile` mode.
@@ -600,7 +601,11 @@ pub fn compile(c: &RenderedCompile, outer: &Outer) -> Result<(), Error> {
         ));
         hints.extend(metadata);
         hints.extend(bindgen_layout_hint(&c.package, text));
-        hints.extend(host_copy_hint(&c.krate.name, &c.hints.host_copy_cfgs));
+        hints.extend(host_copy_hint(
+            &c.krate.name,
+            c.platform,
+            c.hints.view.is_some(),
+        ));
         hints
     })?;
     collect_outputs(&c.outputs, &dirs.out, |o| outer.output(o))?;

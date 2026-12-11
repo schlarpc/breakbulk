@@ -427,10 +427,10 @@ A crate that is both a normal dependency and a build-dependency (or a
 proc macro's dependency) compiles twice, once for each side. Cargo
 gives the project's rustflags to target units only
 ([Cargo with `--target`](../explanation/trade-offs.md#cargo-with---target)).
-The rendered compile of the copy for the build machine lists the
-`--cfg` flags its copy for the target has and it lacks, features left
-out (`hints.hostCopyCfgs`). When it fails, the hint names the copy and
-those flags.
+A failed compile of a repository package for the build machine gets a
+hint that says so. It does not name the `--cfg` flags the target's copy
+has: the host unit would then carry the target's rustflags, and a change
+to one would rebuild every host unit.
 
 ### Repository paths in registry and git crates
 

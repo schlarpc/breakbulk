@@ -544,7 +544,6 @@ pub fn render_unit_in<R: Resolve>(
                 hints: Hints {
                     view: r.source_view(id, &unit)?,
                     repository_paths,
-                    host_copy_cfgs: graph.host_copy_cfgs(id),
                     ..Hints::default()
                 },
                 seed: Some(id.to_string()),
@@ -617,7 +616,6 @@ pub fn render_unit_in<R: Resolve>(
                     view: r.source_view(id, &unit)?,
                     repository_paths,
                     build_script_hints: r.build_script_hints()?,
-                    ..Hints::default()
                 },
                 seed: Some(id.to_string()),
             })

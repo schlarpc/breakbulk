@@ -520,14 +520,15 @@ fn bindgen_layout() {
 }
 
 // deno: the host copy of `deno_runtime` lacks the project's
-// `--cfg tokio_unstable`.
+// `--cfg tokio_unstable`. The hint takes nothing from the target's copy,
+// so a host unit stays the same whatever the target's rustflags.
 #[test]
-fn host_copy_names_the_cfgs_it_lacks() {
-    let h = host_copy_hint("deno_runtime", &["tokio_unstable".into()]).unwrap();
+fn host_copy_of_a_repository_package() {
+    let h = host_copy_hint("deno_runtime", Platform::Host, true).unwrap();
     assert!(
-        h.starts_with("this is the copy of `deno_runtime` for the build machine"),
+        h.starts_with("`deno_runtime` is compiled here for the build machine"),
         "{h}"
     );
-    assert!(h.contains("without `--cfg tokio_unstable`, which"), "{h}");
-    assert_eq!(host_copy_hint("deno_runtime", &[]), None);
+    assert_eq!(host_copy_hint("deno_runtime", Platform::Target, true), None);
+    assert_eq!(host_copy_hint("serde", Platform::Host, false), None);
 }
