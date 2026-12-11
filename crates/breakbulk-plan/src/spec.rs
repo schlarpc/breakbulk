@@ -742,7 +742,10 @@ pub fn prepare_for(opts: &crate::trace::Options) -> Result<Option<Prepared>, Err
         .map_err(|e| Error(format!("creating {}: {e}", scratch.display())))?;
     let cwd = crate::trace::workspace_dir(opts);
     let project = ProjectConfig::of(opts)?;
-    let host = host_triple(&opts.rustc)?;
+    let host = match &opts.host {
+        Some(h) => h.clone(),
+        None => host_triple(&opts.rustc)?,
+    };
     prepare(
         spec,
         &project,

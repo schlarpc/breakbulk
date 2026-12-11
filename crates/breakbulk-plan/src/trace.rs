@@ -17,7 +17,8 @@ use std::process::Command;
 
 use breakbulk_format::{PlanKind, Variant, VariantMode};
 use breakbulk_trace::names::{
-    METADATA_ENV, METADATA_FILE, RECORD_ENV, RUSTC_WRAPPER_ENV, RUSTDOC_ENV, TEST_RUNNER,
+    HOST_ENV, METADATA_ENV, METADATA_FILE, RECORD_ENV, RUSTC_WRAPPER_ENV, RUSTDOC_ENV,
+    STORE_PATHS_ENV, TEST_RUNNER,
 };
 
 use crate::graph::Context;
@@ -114,6 +115,14 @@ pub struct Options {
     ///
     /// [`Plan::dylib_path`]: breakbulk_format::Plan::dylib_path
     pub dylib_path: Option<breakbulk_format::DylibPath>,
+    /// The units' host triple (`--host`), when the units' build machine is
+    /// not the one planning: rustc answers Cargo as rustc built for it
+    /// (`breakbulk-shim`'s `host` module), and the plan's host is it.
+    pub host: Option<String>,
+    /// Each store path built for the planning machine (its toolchain) with
+    /// the units' build of it in its place (`--store-path PLANNING=UNIT`),
+    /// for [`crate::store_paths`].
+    pub store_paths: Vec<(String, String)>,
 }
 
 /// What one trace produced.
@@ -190,6 +199,12 @@ fn cargo_env_names(opts: &Options) -> BTreeSet<String> {
     }
     if opts.rustc_workspace_wrapper.is_some() {
         names.insert("RUSTC_WORKSPACE_WRAPPER".into());
+    }
+    if opts.host.is_some() {
+        names.insert(HOST_ENV.into());
+    }
+    if !opts.store_paths.is_empty() {
+        names.insert(STORE_PATHS_ENV.into());
     }
     names.extend(opts.wrapper_env.iter().map(|(k, _)| k.clone()));
     names
@@ -353,6 +368,15 @@ fn command(opts: &Options, program: &str) -> Command {
         .env(RUSTDOC_ENV, &opts.rustdoc)
         .env(METADATA_ENV, scratch.join(METADATA_FILE))
         .current_dir(workspace_dir(opts));
+    if let Some(h) = &opts.host {
+        cmd.env(HOST_ENV, h);
+    }
+    if !opts.store_paths.is_empty() {
+        cmd.env(
+            STORE_PATHS_ENV,
+            breakbulk_trace::store_paths::encode(&opts.store_paths),
+        );
+    }
     cmd
 }
 
@@ -490,11 +514,14 @@ pub fn run(opts: &Options) -> Result<Trace, Error> {
         .strip_prefix("rustc ")
         .unwrap_or_default()
         .to_owned();
-    let host = rustc_vv
-        .lines()
-        .find_map(|l| l.strip_prefix("host: "))
-        .map(|h| h.trim().to_owned())
-        .ok_or_else(|| Error("`rustc -vV` names no host".into()))?;
+    let host = match &opts.host {
+        Some(h) => h.clone(),
+        None => rustc_vv
+            .lines()
+            .find_map(|l| l.strip_prefix("host: "))
+            .map(|h| h.trim().to_owned())
+            .ok_or_else(|| Error("`rustc -vV` names no host".into()))?,
+    };
     let rust_src_remap = rust_src_remap(opts, &rustc_vv)?;
     let target_spec = target_spec(opts)?;
 
@@ -588,8 +615,15 @@ pub fn run(opts: &Options) -> Result<Trace, Error> {
     if let Some(w) = &opts.rustc_wrapper {
         cmd.env(RUSTC_WRAPPER_ENV, w);
     }
+    // Cargo hashes the workspace wrapper's path into its members'
+    // `-C metadata` (cargo `src/compiler/build_runner/compilation_files.rs`,
+    // `compute_metadata`), so it gets the units' path, which the shim runs
+    // as the planning machine's.
     if let Some(w) = &opts.rustc_workspace_wrapper {
-        cmd.env("RUSTC_WORKSPACE_WRAPPER", w);
+        cmd.env(
+            "RUSTC_WORKSPACE_WRAPPER",
+            breakbulk_trace::store_paths::to_unit(w, &opts.store_paths),
+        );
     }
     cmd.envs(opts.wrapper_env.iter().map(|(k, v)| (k, v)));
     output(cmd, &format!("cargo {}", sub.join(" ")))?;

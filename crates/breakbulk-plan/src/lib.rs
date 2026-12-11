@@ -11,6 +11,8 @@
 //! - [`target_spec`] reads what the plan takes from rustc's target spec.
 //! - [`spec`] passes the toolchain spec's rustflags and linkers to Cargo,
 //!   confirms they arrived, and rewrites same-triple host linkers.
+//! - [`store_paths`] names the units' toolchain in place of the planning
+//!   one, when they differ.
 
 pub mod build_std;
 pub mod describe;
@@ -20,6 +22,7 @@ pub mod records;
 pub mod rewrite;
 pub mod sentinel;
 pub mod spec;
+pub mod store_paths;
 pub mod target_spec;
 pub mod trace;
 pub mod trim_paths;
@@ -160,6 +163,7 @@ pub fn plan_with_cargo_env(opts: &trace::Options) -> Result<(Plan, spec::CargoEn
     if let Some(p) = &prepared {
         p.apply(&mut plan)?;
     }
+    let plan = store_paths::rewrite(plan, &opts.store_paths)?;
     let mut cargo_env = prepared.as_ref().map(|p| p.cargo_env()).unwrap_or_default();
     if opts.trim_paths_default {
         cargo_env

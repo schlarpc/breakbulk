@@ -10,8 +10,8 @@
 //!   [--all-features] [--no-default-features] [-p PKG]… \
 //!   [--config FILE-OR-VALUE]… [--cargo-config FILE] [--spec FILE] --capabilities FILE \
 //!   [--crates-io-source NAME --crates-io-directory DIR] \
-//!   [--trim-paths auto|on|off] --scratch DIR [--forbid PATH]… --out plan.json \
-//!   [--cargo-env cargo-env.json]
+//!   [--trim-paths auto|on|off] [--host TRIPLE] [--store-path PLANNING=UNIT]… \
+//!   --scratch DIR [--forbid PATH]… --out plan.json [--cargo-env cargo-env.json]
 //!
 //! breakbulk-plan --cargo-env-only --rustc R --skeleton DIR [--workspace REL] \
 //!   --target TRIPLE [--spec FILE] [--capabilities FILE --profile P… [--trim-paths auto|on|off]] \
@@ -50,6 +50,12 @@
 //! plan commands (`lib/cargo-commands.nix`); `--kind` and `--mode` label
 //! the plan and decide which units are its roots.
 //!
+//! `--host` and `--store-path` plan on another machine than the units':
+//! `--host` is the units' host triple, which rustc answers Cargo as
+//! (`breakbulk-shim`'s `host` module), and each `--store-path` a store
+//! path built for the planning machine (its toolchain) that the plan names
+//! the units' build of in its place.
+//!
 //! `--wrapper-env K=V` sets `K` on the traced Cargo; only the compile units
 //! whose program chain contains the `--rustc-workspace-wrapper` keep it.
 //! `--variant-option` names where the variant's wrappers are set, for the
@@ -69,7 +75,9 @@ fn usage() -> ! {
          --target TRIPLE \
          --profile P [--features F]... [--all-features] [--no-default-features] [-p PKG]... \
          [--config X]... [--cargo-config FILE] [--spec FILE] --capabilities FILE \
-         [--crates-io-source NAME --crates-io-directory DIR] [--trim-paths auto|on|off] --scratch DIR [--forbid PATH]... --out FILE [--cargo-env FILE]\n       \
+         [--crates-io-source NAME --crates-io-directory DIR] [--trim-paths auto|on|off] \
+         [--host TRIPLE] [--store-path PLANNING=UNIT]... --scratch DIR [--forbid PATH]... \
+         --out FILE [--cargo-env FILE]\n       \
          breakbulk-plan --cargo-env-only --rustc R --skeleton DIR [--workspace REL] \
          --target TRIPLE [--spec FILE] [--capabilities FILE --profile P... [--trim-paths auto|on|off]] \
          --scratch DIR --cargo-env FILE\n       \
@@ -112,6 +120,8 @@ fn main() -> ExitCode {
         std_vendor: None,
         capabilities: None,
         dylib_path: None,
+        host: None,
+        store_paths: Vec::new(),
     };
     let mut dylib_path_var = None;
     let mut dylib_path_sep = None;
@@ -192,6 +202,13 @@ fn main() -> ExitCode {
                     eprintln!("breakbulk-plan: --capabilities: {e}");
                     return ExitCode::FAILURE;
                 }
+            },
+            "--host" => opts.host = Some(val()),
+            "--store-path" => match val().split_once('=') {
+                Some((p, u)) if !p.is_empty() && !u.is_empty() => {
+                    opts.store_paths.push((p.to_owned(), u.to_owned()))
+                }
+                _ => usage(),
             },
             "--dylib-path-var" => dylib_path_var = Some(val()),
             "--dylib-path-sep" => dylib_path_sep = Some(val()),

@@ -22,11 +22,15 @@ pub struct Output {
 /// Asks the real rustc for the names of the link outputs:
 /// the full compile arguments plus `--print=file-names`. rustc stops after
 /// printing and does not resolve `--extern` paths, so this works on an empty
-/// skeleton.
-pub fn file_names(rustc: &str, args: &[String]) -> Result<Vec<String>, Error> {
+/// skeleton. With `host`, a host compile's names are that host's.
+pub fn file_names(rustc: &str, args: &[String], host: Option<&str>) -> Result<Vec<String>, Error> {
+    let mut args = args.to_vec();
+    args.push("--print=file-names".into());
+    if let Some(h) = host {
+        args = crate::host::with_target(&args, h);
+    }
     let out = Command::new(rustc)
-        .args(args)
-        .arg("--print=file-names")
+        .args(&args)
         .output()
         .map_err(|e| Error::new(format!("running {rustc} --print=file-names: {e}")))?;
     if !out.status.success() {
@@ -142,16 +146,18 @@ fn is_build_script(a: &RustcArgs) -> bool {
 }
 
 /// Runs compile mode. `program` is the wrapper chain ending in rustc,
-/// `args` the rustc arguments.
+/// `args` the rustc arguments, `host` the host to answer as
+/// ([`crate::host`]).
 pub fn run(
     record_dir: &Path,
     program: &[String],
     args: &[String],
     a: &RustcArgs,
+    host: Option<&str>,
 ) -> Result<(), Error> {
     let rustc = program.last().expect("program chain is never empty");
     let link_names = if a.emits("link") {
-        file_names(rustc, args)?
+        file_names(rustc, args, host)?
     } else {
         Vec::new()
     };

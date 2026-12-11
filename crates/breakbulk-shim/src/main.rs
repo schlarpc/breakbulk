@@ -26,11 +26,18 @@
 //! - `BREAKBULK_RECORD`: directory for records (required for compile, rustdoc and stubs).
 //! - `BREAKBULK_RUSTDOC`: the real rustdoc (rustdoc mode).
 //! - `BREAKBULK_METADATA`: `cargo metadata` JSON for stubs (default `$BREAKBULK_RECORD/metadata.json`).
+//! - `BREAKBULK_HOST`: the host triple to answer as ([`host`]), when the
+//!   units' build machine is not the planning machine.
+//! - `BREAKBULK_STORE_PATHS`: `PLANNING=UNIT` store path pairs; a program
+//!   of the chain named by the units' path runs as the planning one.
 
 mod compile;
+mod host;
 mod stub;
 
-use breakbulk_trace::names::{RECORD_ENV, RUSTC_WRAPPER_ENV, RUSTDOC_ENV, TEST_RUNNER};
+use breakbulk_trace::names::{
+    HOST_ENV, RECORD_ENV, RUSTC_WRAPPER_ENV, RUSTDOC_ENV, STORE_PATHS_ENV, TEST_RUNNER,
+};
 use breakbulk_trace::record::{Mode, Record};
 use breakbulk_trace::rustc_args::RustcArgs;
 use std::ffi::OsString;
@@ -122,6 +129,13 @@ fn wrapper_mode(argv: Vec<String>) -> Result<ExitCode, Error> {
     if let Some(w) = std::env::var_os(RUSTC_WRAPPER_ENV).filter(|w| !w.is_empty()) {
         program.insert(0, w.to_string_lossy().into_owned());
     }
+    if let Ok(v) = std::env::var(STORE_PATHS_ENV) {
+        let pairs = breakbulk_trace::store_paths::decode(&v);
+        for p in &mut program {
+            *p = breakbulk_trace::store_paths::to_planning(p, &pairs);
+        }
+    }
+    let host = std::env::var(HOST_ENV).ok().filter(|h| !h.is_empty());
     let a = RustcArgs::parse(&args);
     if a.is_query || a.crate_name.is_none() || a.input.is_none() {
         // Queries are recorded too: their env is Cargo's own process env
@@ -133,9 +147,12 @@ fn wrapper_mode(argv: Vec<String>) -> Result<ExitCode, Error> {
                 .write(&dir, "rustc")
                 .map_err(|e| Error::new(format!("writing record: {e}")))?;
         }
-        return exec(&program, &args);
+        return match &host {
+            Some(h) => host::query(&program, &args, h),
+            None => exec(&program, &args),
+        };
     }
-    compile::run(&record_dir()?, &program, &args, &a)?;
+    compile::run(&record_dir()?, &program, &args, &a, host.as_deref())?;
     Ok(ExitCode::SUCCESS)
 }
 
