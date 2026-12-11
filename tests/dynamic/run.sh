@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Dynamic-derivation mode against IFD mode, on Nix master in a private store.
 #
-#   tests/dynamic/run.sh [fixture ...]        (default: every fixture)
+#   tests/dynamic/run.sh [fixture ...]        (default: every fixture but
+#                                             planning-system, whose units
+#                                             need an aarch64-linux builder)
 #   nix run .#test-dynamic -- [fixture ...]
 #
 # The system Nix (any version) builds each fixture in IFD mode first, so
@@ -91,7 +93,6 @@ else
     cdylib-debug ui-dist build-script-outputs manifest-dir nested-cargo rustc-private lazy-strings
     declared-paths run-files-ca-off roots-override docs docs-deps source-overlay
     same-workspace-products package-named-build lint-groups-priority cargo-lint-group
-    planning-system
   )
 fi
 
