@@ -2,8 +2,13 @@
 # Dynamic-derivation mode against IFD mode, on Nix master in a private store.
 #
 #   tests/dynamic/run.sh [fixture ...]        (default: every fixture but
-#                                             planning-system, whose units
-#                                             need an aarch64-linux builder)
+#                                             planning-system)
+#
+# planning-system (aarch64-linux units planned here) runs only when named:
+# it needs an aarch64-linux builder or binfmt emulation, which the other
+# fixtures do not, and under emulation its first run builds breakbulk's
+# tools and the units for aarch64-linux, well over the few minutes it adds
+# once they are built (16 s).
 #   nix run .#test-dynamic -- [fixture ...]
 #
 # The system Nix (any version) builds each fixture in IFD mode first, so
