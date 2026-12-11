@@ -581,7 +581,18 @@ let
         root = fixtures + "/same-triple";
         modules = testArgs.extraModules ++ [
           oneWs
-          { planning.pkgs = pkgs; }
+          {
+            planning.pkgs = pkgs;
+            # What the fixture's build scripts and units check the target
+            # spec gives target units only.
+            targets.${units.stdenv.hostPlatform.rust.rustcTarget} = {
+              env.BB_MARKER = "target-only";
+              rustflags = [
+                "--cfg"
+                "bb_marker_flag"
+              ];
+            };
+          }
         ];
       };
 
