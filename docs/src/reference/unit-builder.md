@@ -271,7 +271,10 @@ streamed stderr and the repeated stderr tail are never changed.
 Some crates fail in a recognizable way when a tool or library is missing
 from the sandbox. A hint is added when the script printed the crate's
 error and the crate also left its fingerprint (a variable it declares, or
-a line it prints). The hint quotes the line it matched, as in
+a line it prints). An error can also require values of the run's
+environment: `cannot find -lc` gets the `cc` crate's `crt-static` hint
+only when `CARGO_CFG_TARGET_FEATURE` has `crt-static`. The hint quotes
+the line it matched, as in
 
 ```text
 hint: `pkg-config` is not in the sandbox; add it with `packages.foo-sys.nativeInputs = p: [ p.pkg-config ];`

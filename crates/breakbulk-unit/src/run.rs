@@ -380,6 +380,7 @@ fn diagnostics(f: &Finished<'_>, parsed: Option<&BuildOutput>) -> String {
     hints.extend(recognize::hints(
         &table,
         &option_prefix(&f.run.package),
+        f.env,
         parsed.map_or(&[][..], |p| &p.rerun_if_env_changed),
         &parsed.map(|p| unset_vars(p, f.env)).unwrap_or_default(),
         stdout.lines().chain(stderr.lines()),

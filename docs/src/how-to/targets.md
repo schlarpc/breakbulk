@@ -605,6 +605,26 @@ breakbulk.lib.presets.windows {
 `extraSdks` takes more sets of the same form (with `libDirs` as a list
 for this target's architecture), for example a driver kit.
 
+### A static CRT
+
+`crtStatic = true` links the C runtime statically
+(`-C target-feature=+crt-static`). Cargo gives build scripts the
+target's features in `CARGO_CFG_TARGET_FEATURE`. The `cc` crate before
+1.8.0 adds `-static` to every GNU compiler command when those features
+have `crt-static`, also when the script compiles a program for the
+build machine (`.target(HOST)`, as `ffmpeg-sys-next` does). That
+program then fails to link with `cannot find -lc`, because the build
+machine's toolchain has no static C library. cc 1.8.0 and later read
+the target's features only when they compile for the target. Update
+cc in `Cargo.lock`:
+
+```sh
+cargo update -p cc
+```
+
+The same applies to every target with `+crt-static`, such as
+`linuxStatic`. The build-script failure's hint says this.
+
 Tests run under wine. See [Targets and
 toolchains](../explanation/targets.md#windows-msvc) for what the preset
 sets up.

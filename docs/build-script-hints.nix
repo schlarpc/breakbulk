@@ -28,13 +28,22 @@ let
       ++ lib.optional (f.lines or [ ] != [ ]) "prints ${codes f.lines}"
     );
 
+  condition =
+    env:
+    lib.optionalString (env != { }) (
+      ", in a run whose "
+      + concatStringsSep " and " (lib.mapAttrsToList (n: p: "`${n}` matches ${code p}") env)
+    );
+
   recognizerRows = concatMapStrings (
     name:
     let
       r = table.recognizers.${name};
     in
     concatMapStrings (e: ''
-      | `${name}` | ${fingerprint (r.fingerprint or { })} | ${code e.pattern} | ${code e.hint} |
+      | `${name}` | ${
+        fingerprint (r.fingerprint or { })
+      } | ${code e.pattern}${condition (e.env or { })} | ${code e.hint} |
     '') r.errors
   ) (lib.attrNames table.recognizers);
 

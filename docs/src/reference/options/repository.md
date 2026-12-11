@@ -622,6 +622,30 @@ list of (submodule)
 *Declared by:*
  - [lib/modules/top\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/top.nix)
 
+## `sysDefaults.buildScriptHints.recognizers.<name>.errors.*.env`
+
+Value patterns by variable name: the rule applies only to a run whose environment matches every one\.
+
+*Type:*
+attribute set of string
+
+*Default:*
+
+```nix
+{ }
+```
+
+*Example:*
+
+```nix
+{
+  CARGO_CFG_TARGET_FEATURE = "*crt-static*";
+}
+```
+
+*Declared by:*
+ - [lib/modules/top\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/top.nix)
+
 ## `sysDefaults.buildScriptHints.recognizers.<name>.errors.*.hint`
 
 The hint; ` {opt} ` is the package’s option prefix (` packages.<name> `)\.

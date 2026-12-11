@@ -28,7 +28,7 @@
       ]
     },
     "cc": {
-      "about": "cc-rs: `ToolNotFound`, as later versions word it and as 1.0 to 1.2 did. It declares its tools and flags (each also with a `_<target>` suffix), its switches, and the variables the compilers it runs read.",
+      "about": "cc-rs: `ToolNotFound`, as later versions word it and as 1.0 to 1.2 did; and a host program that cannot link without a static C library, because cc before 1.8.0 reads `crt-static` from `CARGO_CFG_TARGET_FEATURE` for every compile (1.8.0 reads it only when compiling for `TARGET`, `is_cargo_target`). It declares its tools and flags (each also with a `_<target>` suffix), its switches, and the variables the compilers it runs read.",
       "fingerprint": {
         "vars": ["CC*", "CFLAGS*", "CXX*"]
       },
@@ -40,6 +40,16 @@
         {
           "pattern": "*Failed to find tool. Is `{}` installed?*",
           "hint": "the `cc` crate could not run `{0}`; add the package that provides it to `{opt}.nativeInputs`"
+        },
+        {
+          "pattern": "*cannot find -lc",
+          "env": { "CARGO_CFG_TARGET_FEATURE": "*crt-static*" },
+          "hint": "the target has `+crt-static`, and the `cc` crate before 1.8.0 then passes `-static` to every GNU compiler it runs, the build machine's included when the script compiles a program for it (`.target(HOST)`), whose static C library the build machine's toolchain does not have; update it to 1.8.0 or later (`cargo update -p cc`)"
+        },
+        {
+          "pattern": "*cannot find -lc: *",
+          "env": { "CARGO_CFG_TARGET_FEATURE": "*crt-static*" },
+          "hint": "the target has `+crt-static`, and the `cc` crate before 1.8.0 then passes `-static` to every GNU compiler it runs, the build machine's included when the script compiles a program for it (`.target(HOST)`), whose static C library the build machine's toolchain does not have; update it to 1.8.0 or later (`cargo update -p cc`)"
         }
       ],
       "covers": [

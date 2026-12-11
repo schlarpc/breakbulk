@@ -69,10 +69,20 @@ fn judge_full(
     stderr: &str,
 ) -> Result<Success, Failure> {
     let env = BTreeMap::from([("SET".to_owned(), "1".to_owned())]);
+    judge_in(r, &env, status, stdout, stderr)
+}
+
+fn judge_in(
+    r: &RenderedRun,
+    env: &BTreeMap<String, String>,
+    status: i32,
+    stdout: &str,
+    stderr: &str,
+) -> Result<Success, Failure> {
     judge(&Finished {
         run: r,
         argv: &["/s/build-script-build".into()],
-        env: &env,
+        env,
         out: Path::new("/o"),
         upstream_out_dirs: &[],
         status: ExitStatus::from_raw(status),
@@ -946,4 +956,31 @@ fn target_dirs_are_profile_and_deps_with_files() {
         target_dirs(out, "debug/build/build/1/out", &files(&["debug/libx.so"])),
         ["/nix/store/o/debug"]
     );
+}
+
+#[test]
+fn host_program_without_static_libc() {
+    // ffmpeg-sys-next links a host program with cc 1.2 for a target with
+    // `+crt-static`.
+    let t = TempDir::new("crt-static");
+    let r = unit(t.path());
+    let stdout = "cargo:rerun-if-env-changed=CC_x86_64-unknown-linux-gnu\n\
+                  cargo:rerun-if-env-changed=HOST_CC\ncargo:rerun-if-env-changed=CC\n";
+    let stderr = "/nix/store/x-binutils-2.46/bin/ld.bfd: cannot find -lc: No such file or directory\n\
+                  collect2: error: ld returned 1 exit status\n";
+    let hint = |features: &str| -> Vec<String> {
+        let env = BTreeMap::from([("CARGO_CFG_TARGET_FEATURE".to_owned(), features.to_owned())]);
+        let e = judge_in(&r, &env, 101 << 8, stdout, stderr)
+            .unwrap_err()
+            .error;
+        e.0.lines()
+            .filter(|l| l.starts_with("hint: ") && l.contains("crt-static"))
+            .map(str::to_owned)
+            .collect()
+    };
+    let h = hint("crt-static,fxsr,sse,sse2");
+    assert_eq!(h.len(), 1, "{h:?}");
+    assert!(h[0].contains("`cargo update -p cc`"), "{h:?}");
+    // Without `+crt-static` the missing libc has another cause.
+    assert_eq!(hint("fxsr,sse,sse2"), Vec::<String>::new());
 }

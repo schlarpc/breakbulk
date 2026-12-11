@@ -96,6 +96,18 @@ pub struct Fingerprint {
 pub struct ErrorRule {
     pub pattern: String,
     pub hint: String,
+    /// Variable name to value pattern: the rule applies only to a run
+    /// whose environment has every one of them matching.
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+}
+
+impl ErrorRule {
+    fn applies(&self, env: &BTreeMap<String, String>) -> bool {
+        self.env
+            .iter()
+            .all(|(k, p)| env.get(k).is_some_and(|v| glob(p, v).is_some()))
+    }
 }
 
 impl Table {
@@ -200,11 +212,13 @@ fn quote(line: &str) -> String {
 /// unset `unset` variables (in the order declared), summarized for each
 /// recognizer that fired and listed on one line otherwise.
 ///
-/// `declared` are the run's `rerun-if-env-changed` variables, `lines` its
-/// stdout and stderr, and `opt` the package's option prefix.
+/// `declared` are the run's `rerun-if-env-changed` variables, `env` its
+/// environment, `lines` its stdout and stderr, and `opt` the package's
+/// option prefix.
 pub fn hints<'a>(
     table: &Table,
     opt: &str,
+    env: &BTreeMap<String, String>,
     declared: &[String],
     unset: &[&str],
     lines: impl Iterator<Item = &'a str> + Clone,
@@ -238,6 +252,7 @@ pub fn hints<'a>(
             let Some((hint, cap)) = r
                 .errors
                 .iter()
+                .filter(|e| e.applies(env))
                 .find_map(|e| glob(&e.pattern, line).map(|c| (&e.hint, c)))
             else {
                 continue;

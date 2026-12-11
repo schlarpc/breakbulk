@@ -400,6 +400,14 @@ in
                               type = types.str;
                               description = "The hint; `{opt}` is the package's option prefix (`packages.<name>`).";
                             };
+                            env = mkOption {
+                              type = types.attrsOf types.str;
+                              default = { };
+                              example = {
+                                CARGO_CFG_TARGET_FEATURE = "*crt-static*";
+                              };
+                              description = "Value patterns by variable name: the rule applies only to a run whose environment matches every one.";
+                            };
                           };
                         }
                       );
