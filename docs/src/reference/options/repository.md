@@ -286,10 +286,15 @@ features the evaluation may use\.
 In ` ifd `, evaluating another system’s outputs builds its plans, which
 needs a builder for that system: ` nix flake check --all-systems ` and
 ` nix flake show --all-systems ` fail on a Linux machine for darwin
-outputs (“Required system”)\. Plain ` nix flake check ` and ` nix flake show ` evaluate only the current system and are unaffected, and
-` dynamic ` evaluates every system without builders\. With ` ifd `, list
-only the systems you can build on (the common ` nix-systems/default `
-includes darwin)\.
+outputs (“Required system”)\. Plain ` nix flake check ` and ` nix flake show ` evaluate only the current system’s ` packages ` and ` checks `,
+but ` nix flake check ` evaluates every ` nixosConfigurations ` entry:
+one whose ` pkgs ` is for another system plans on that system, and
+fails the same way without a builder for it (so does a deploy
+tool that evaluates it)\. ` dynamic ` evaluates every system without
+builders\. With ` ifd `, list only the systems you can build on (the
+common ` nix-systems/default ` includes darwin), and give a
+configuration for another system packages cross-built on yours
+([Use a flake with several systems](\.\./\.\./how-to/multi-system\.md\#nixos-configurations-for-another-system))\.
 
 *Type:*
 one of “ifd”, “dynamic”
