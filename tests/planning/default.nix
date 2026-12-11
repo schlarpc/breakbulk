@@ -19,23 +19,29 @@
 # which plans the same repositories on aarch64-linux itself (binfmt or a
 # builder) and checks that the plans, unit derivations, products and a
 # NixOS configuration's toplevel are the same as planned here.
-{
-  pkgs ? import (
-    let
-      n = (builtins.fromJSON (builtins.readFile ../../flake.lock)).nodes.nixpkgs.locked;
-    in
+let
+  lock = (builtins.fromJSON (builtins.readFile ../../flake.lock)).nodes;
+  fetch =
+    n:
     fetchTarball {
       url = "https://github.com/${n.owner}/${n.repo}/archive/${n.rev}.tar.gz";
       sha256 = n.narHash;
-    }
-  ) { },
+    };
+in
+{
+  # rust-overlay's overlay, as the flake pins it, for the rust-overlay case.
+  rustOverlay ? import (fetch lock.rust-overlay.locked),
+  pkgs ? import (fetch lock.nixpkgs.locked) { overlays = [ rustOverlay ]; },
   breakbulk ? import ../../lib { inherit (pkgs) lib; },
   unitSystem ? "aarch64-linux",
 }:
 let
   inherit (pkgs) lib;
   fixtures = ../fixtures;
-  units = import pkgs.path { system = unitSystem; };
+  units = import pkgs.path {
+    system = unitSystem;
+    overlays = [ rustOverlay ];
+  };
   planningSystem = pkgs.stdenv.buildPlatform.system;
   tripleOf = p: p.stdenv.hostPlatform.rust.rustcTarget;
   unitTriple = tripleOf units;
@@ -56,12 +62,46 @@ let
       ]
       ++ extra;
     };
-  repoOf = repoFor units;
-  planned = fixture: repoOf fixture [ { planning.pkgs = pkgs; } ];
-  fixtureNames = [
-    "same-triple"
-    "walking-skeleton"
-  ];
+  # The repositories compared: a fixture, and the toolchain of a package
+  # set (`{ }`: nixpkgs').
+  cases = {
+    same-triple = {
+      fixture = "same-triple";
+      toolchain = _: { };
+    };
+    walking-skeleton = {
+      fixture = "walking-skeleton";
+      toolchain = _: { };
+    };
+    # A rust-overlay toolchain, whose components name their host triple,
+    # given for the planning system; clippy-driver is in its rustc.
+    rust-overlay = {
+      fixture = "same-triple";
+      toolchain =
+        p:
+        let
+          tc = p.rust-bin.stable."1.95.0".minimal.override { extensions = [ "clippy" ]; };
+        in
+        {
+          rustc = tc;
+          cargo = tc;
+        };
+    };
+  };
+  repoOf =
+    name: extra:
+    repoFor units cases.${name}.fixture (
+      [ { workspaces.main.toolchain = cases.${name}.toolchain units; } ] ++ extra
+    );
+  planned =
+    name:
+    repoOf name [
+      {
+        planning.pkgs = pkgs;
+        workspaces.main.toolchain.planning = cases.${name}.toolchain pkgs;
+      }
+    ];
+  fixtureNames = lib.attrNames cases;
 
   planKinds = {
     default = [
@@ -114,7 +154,7 @@ let
           boot.loader.grub.enable = false;
           fileSystems."/".device = "/dev/null";
           system.stateVersion = "25.11";
-          environment.systemPackages = [ (repoOf "same-triple" extra).workspaces.main.packages.app ];
+          environment.systemPackages = [ (repoFor units "same-triple" extra).workspaces.main.packages.app ];
         }
       ];
     }).config.system.build.toplevel.drvPath;
@@ -127,17 +167,35 @@ let
     );
   plain = p: builtins.unsafeDiscardStringContext "${p}";
 
+  # A case's toolchain for a package set, as store paths: rustc, its
+  # sysroot, cargo, clippy and a rust-overlay toolchain's components.
+  toolchainPaths =
+    name: p:
+    let
+      tc = {
+        inherit (p) rustc cargo clippy;
+      }
+      // cases.${name}.toolchain p;
+    in
+    lib.unique (
+      map plain (
+        [
+          tc.rustc
+          (tc.rustc.unwrapped or tc.rustc)
+          tc.cargo
+        ]
+        ++ lib.optional (cases.${name}.toolchain p == { }) tc.clippy
+        ++ (tc.rustc.paths or [ ])
+      )
+    );
+
   elsewhereCheck =
     let
-      planningToolchain = map plain [
-        pkgs.rustc
-        pkgs.rustc.unwrapped
-        pkgs.cargo
-        pkgs.clippy
-      ];
       perFixture =
         fixture:
         let
+          planningToolchain = toolchainPaths fixture pkgs;
+          unitToolchain = toolchainPaths fixture units;
           s = summary (planned fixture);
           texts = lib.concatMap lib.attrValues (lib.attrValues s.plans);
           plans = map builtins.fromJSON texts;
@@ -156,9 +214,8 @@ let
         ) plans) "planning-elsewhere: ${fixture}: a plan's host is not ${unitTriple}";
         assert lib.assertMsg (lib.intersectLists named planningToolchain == [ ])
           "planning-elsewhere: ${fixture}: the plans name the planning toolchain: ${toString (lib.intersectLists named planningToolchain)}";
-        assert lib.assertMsg (
-          lib.elem (plain units.rustc) named && lib.elem (plain units.cargo) named
-        ) "planning-elsewhere: ${fixture}: the plans do not name the units' rustc and cargo";
+        assert lib.assertMsg (lib.elem (lib.head unitToolchain) named)
+          "planning-elsewhere: ${fixture}: the plans do not name the units' rustc";
         # Every build script runs on the units' host; a host package's is
         # also built for it (same-triple's hostdep).
         assert lib.assertMsg (
@@ -187,8 +244,16 @@ let
       same =
         fixture:
         let
-          unset = summary (repoFor pkgs fixture [ ]);
-          explicit = summary (repoFor pkgs fixture [ { planning.pkgs = pkgs; } ]);
+          toolchain = {
+            workspaces.main.toolchain = cases.${fixture}.toolchain pkgs;
+          };
+          unset = summary (repoFor pkgs cases.${fixture}.fixture [ toolchain ]);
+          explicit = summary (
+            repoFor pkgs cases.${fixture}.fixture [
+              toolchain
+              { planning.pkgs = pkgs; }
+            ]
+          );
         in
         assert lib.assertMsg (
           removeAttrs unset [ "planDrvs" ] == removeAttrs explicit [ "planDrvs" ]

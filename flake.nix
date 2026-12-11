@@ -505,6 +505,7 @@
           // builtins.removeAttrs (import ./tests/planning {
             inherit pkgs;
             breakbulk = self.lib;
+            rustOverlay = rust-overlay.overlays.default;
           }) [ "compare" ]
           # The same on rust-overlay's 1.95, 1.97 and nightly, 6 seeds each.
           // nixpkgs.lib.mapAttrs' (n: v: nixpkgs.lib.nameValuePair "differential-${n}" v) d.versions
