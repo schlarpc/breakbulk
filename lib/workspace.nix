@@ -433,12 +433,14 @@ let
   # noSourceReferences (`product.sourcePathFiles`). Computed by a
   # derivation of its own, which adds nothing to the store: evaluation
   # cannot name the views, which exist only once the outer derivation
-  # runs. IFD mode names them in `sources.predicted`.
+  # runs. IFD mode names them in `sources.predicted`. Built where the outer
+  # derivation is, with its breakbulk-drv: the paths are the outer
+  # derivation's computation.
   predictedPathsFile =
     if isDynamic && predictedAll != { } then
       derivation {
         name = "${name}-predicted-paths";
-        inherit system;
+        system = planningSystem;
         builder = "${breakbulkDrv}/bin/breakbulk-drv";
         args = [
           "--predicted-paths"
@@ -834,7 +836,8 @@ let
   );
 
   isDynamic = delivery == "dynamic";
-  breakbulkDrv = tools.breakbulk-drv or (dynamic.mkBreakbulkDrv pkgs);
+  # Dynamic-derivation mode's builder, for the planning system.
+  breakbulkDrv = planningTools.breakbulk-drv or (dynamic.mkBreakbulkDrv planningPkgs);
   # The libraries `cargo test` doc-tests (roots.nix `doc`, or
   # `rootNames.doctests`) among the selected packages: the test plan's
   # instantiation gives each a doctest wrapper, with its test
@@ -911,15 +914,7 @@ let
         planProducts = if kind == "build" then planProducts else _: [ ];
       };
     in
-    if isDynamic then
-      dynamic.instantiate (
-        all
-        // {
-          breakbulkDrv = planningTools.breakbulk-drv or (dynamic.mkBreakbulkDrv planningPkgs);
-        }
-      )
-    else
-      instantiate all;
+    if isDynamic then dynamic.instantiate (all // { inherit breakbulkDrv; }) else instantiate all;
 
   inst =
     kind:
