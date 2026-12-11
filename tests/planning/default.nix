@@ -14,6 +14,10 @@
 #   planning-errors     the evaluation errors: a toolchain breakbulk cannot
 #                       find for the planning system, a wrapper built for
 #                       the units' system, another pointer width
+#   planning-toolchain-check
+#                       `<ws>/planning-toolchain` passes for a planning
+#                       toolchain of the workspace's release and fails,
+#                       printing both, for another
 #
 # `compare` is for tests/planning/run.sh (`nix run .#test-planning-system`),
 # which plans the same repositories on aarch64-linux itself (binfmt or a
@@ -265,6 +269,45 @@ let
     in
     pkgs.writeText "planning-default" (lib.concatMapStringsSep "\n" same fixtureNames + "\n");
 
+  # The toolchain check, on this system: a planning toolchain of the
+  # workspace's release passes, one of another release fails printing
+  # both.
+  toolchainCheckCheck =
+    let
+      ws = pkgs.rust-bin.stable."1.95.0".minimal;
+      checkOf =
+        planning:
+        (repoFor pkgs "walking-skeleton" [
+          {
+            workspaces.main.toolchain = {
+              rustc = ws;
+              cargo = ws;
+              inherit planning;
+            };
+          }
+        ]).checks."main/planning-toolchain";
+      same = checkOf (
+        let
+          tc = pkgs.rust-bin.stable."1.95.0".minimal.override { extensions = [ "clippy" ]; };
+        in
+        {
+          rustc = tc;
+          cargo = tc;
+        }
+      );
+      other = pkgs.testers.testBuildFailure (checkOf {
+        inherit (pkgs) rustc cargo;
+      });
+    in
+    pkgs.runCommand "planning-toolchain-check" { } ''
+      log=${other}/testBuildFailure.log
+      for want in "is not the workspace's toolchain built for" \
+        "release: ${pkgs.rustc.version}" "release: 1.95.0" "cargo 1.95.0"; do
+        grep -F "$want" $log || { cat $log >&2; exit 1; }
+      done
+      echo ${same} > $out
+    '';
+
   # Evaluation errors, in nested evaluations: builtins.tryEval does not
   # give the message. The library with the crates mkTools builds.
   source = lib.fileset.toSource {
@@ -344,6 +387,7 @@ in
   planning-elsewhere = elsewhereCheck;
   planning-default = defaultCheck;
   planning-errors = errorsCheck;
+  planning-toolchain-check = toolchainCheckCheck;
 
   # tests/planning/run.sh: the same repositories planned on each system.
   compare = {

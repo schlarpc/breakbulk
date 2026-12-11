@@ -77,7 +77,7 @@ repo = {
     docs;                    # `cargo doc`'s folder, or null
     tools.<pkg>;             # the tools variant's products (breakbulk.variants.tools)
     devShell;                # a shell matching the planner's Cargo invocation
-    toolchain = { rustc; cargo; clippy; rustfmt; };   # resolved
+    toolchain = { rustc; cargo; clippy; rustfmt; planning; };   # resolved
     vendor = { dir; configFile; cargoHome; };  # Cargo.lock's dependencies, for Cargo offline
 
     target.<triple> = {
@@ -183,6 +183,7 @@ All checks and test runs, flattened for a flake's `checks.<system>`:
 | plan check | `…/buildScriptPaths/<plan>` | `…/variant-<v>/buildScriptPaths/<plan>` |
 | check variant | | `<ws>/<triple>/variant-<v>/check` |
 | docs | `<ws>/<triple>/docs` | `<ws>/<triple>/variant-<v>/docs` |
+| the planning toolchain, when it is not the workspace's ([`planning.pkgs`](options/repository.md#planningpkgs)) | `<ws>/planning-toolchain` | |
 | your own | `<name>` of [`checks`](options/repository.md#checks) | |
 
 Each variant's

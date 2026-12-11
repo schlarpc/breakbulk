@@ -11,7 +11,7 @@
 #
 #   planning.elsewhere { pkgs; planningPkgs; }      planning runs on another system
 #   planning.toolchainDefault { … name; }           `toolchain.planning.<name>`'s default
-#   planning.forPlan { … }                          what mkPlan gets: host, toolchain
+#   planning.forPlan { … }                          what mkPlan gets: host, store
 #                                                   paths, wrappers for the planning machine
 #   planning.toolchainCheck { … }                   the check that both toolchains are one
 {
@@ -142,8 +142,8 @@ in
       rustcWrapper ? null,
       rustcWorkspaceWrapper ? null,
       variantOption ? "the variant",
-      # Further store paths planning reads, `{ unit; planning; }`, each
-      # the same derivation for both systems (a custom target's spec).
+      # Further store paths planning reads, `{ unit; planning; }`: one
+      # derivation's builds for each system (a custom target's spec).
       extraPaths ? [ ],
     }:
     let
