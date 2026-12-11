@@ -29,6 +29,7 @@ use crate::diag::{Line, classify};
 use crate::directives::BuildOutput;
 use crate::env::{CFlags, Outer, capture_layer, layered};
 use crate::process::{command, describe_status, shell_words};
+use crate::run::option_prefix;
 use crate::spec::{FileMatch, OutputInto, OutputRule, RenderedArg, RenderedCompile, SpliceKind};
 use crate::splice::{expand_args, expand_dylib_path, expand_env};
 use crate::{Error, io_err, manifest, read_directives, repository_paths, view_hints};
@@ -527,6 +528,26 @@ pub fn cargo_metadata_hint(printed: &str) -> Option<String> {
     })
 }
 
+/// A hint for bindgen's layout assertions failing to compile
+/// (`["Size of S"][size_of::<S>() - 16usize]`, E0080): the bindings'
+/// struct is smaller than C's. One known cause is bindgen before 0.72.1
+/// under libclang 22 or later, which makes a struct declared before its
+/// definition opaque (`_address: u8`); nothing fails while bindgen runs.
+pub fn bindgen_layout_hint(package: &str, printed: &str) -> Option<String> {
+    (printed.contains("error[E0080]")
+        && (printed.contains("[\"Size of ") || printed.contains("[\"Alignment of ")))
+    .then(|| {
+        let opt = option_prefix(package);
+        format!(
+            "bindgen's layout assertions fail: a struct in the generated bindings is smaller \
+             than the C compiler's. bindgen before 0.72.1 makes a struct declared before its \
+             definition opaque (`_address: u8`) when it runs with libclang 22 or later. Update \
+             bindgen to 0.72.1 or later, or give the build-script run that runs it libclang 21 \
+             or older: `targets.<triple>.bindgen.libclang`, or `{opt}.env.LIBCLANG_PATH`"
+        )
+    })
+}
+
 /// The whole `compile` mode.
 pub fn compile(c: &RenderedCompile, outer: &Outer) -> Result<(), Error> {
     let dirs = WorkDirs::under(&outer.tmpdir());
@@ -559,6 +580,7 @@ pub fn compile(c: &RenderedCompile, outer: &Outer) -> Result<(), Error> {
             &c.hints.repository_paths,
         ));
         hints.extend(metadata);
+        hints.extend(bindgen_layout_hint(&c.package, text));
         hints
     })?;
     collect_outputs(&c.outputs, &dirs.out, |o| outer.output(o))?;

@@ -499,3 +499,22 @@ fn cargo_metadata_failure_names_the_option() {
     assert!(h.contains("`multiple_crate_versions`"), "{h}");
     assert_eq!(cargo_metadata_hint("error: could not compile"), None);
 }
+
+#[test]
+fn bindgen_layout() {
+    // bindgen 0.70.1 under libclang 23, for x86_64-pc-windows-msvc.
+    let printed = "error[E0080]: attempt to compute `1_usize - 16_usize`, which would overflow\n \
+                   --> /breakbulk/build/r-old-bindgen-86d4/out/bindings.rs:3:191\n  |\n\
+                   3 | ...() = { [\"Size of pair\"] [:: std :: mem :: size_of :: < pair > () - 16usize] ; ...\n";
+    let pkg = "registry+https://github.com/rust-lang/crates.io-index#ffmpeg-sys-next@7.1.3";
+    let h = bindgen_layout_hint(pkg, printed).unwrap();
+    assert!(h.contains("bindgen before 0.72.1"), "{h}");
+    assert!(
+        h.contains("`packages.ffmpeg-sys-next.env.LIBCLANG_PATH`"),
+        "{h}"
+    );
+    assert_eq!(
+        bindgen_layout_hint(pkg, "error[E0080]: evaluation of constant value failed"),
+        None
+    );
+}

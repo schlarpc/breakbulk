@@ -123,7 +123,10 @@ set up the same home with the `home` entry of
    field, and drop artifact notifications. Without this, build logs are
    unreadable JSON. If rustc fails, add a hint for each path its output
    names that the unit's source view lacks
-   ([Missing paths](#missing-paths)).
+   ([Missing paths](#missing-paths)). When bindgen's layout assertions
+   fail (`error[E0080]` on a `"Size of …"` or `"Alignment of …"`
+   check), add a hint at bindgen before 0.72.1 under libclang 22 or
+   later.
 7. Move every file rustc wrote where the unit's output rules send it
    ([Output rules](#output-rules)).
 
