@@ -1,0 +1,294 @@
+# Planning on another system (`planning.pkgs`, lib/planning.nix).
+#
+#   nix build -f tests/planning planning-elsewhere
+#
+# Checks (flake checks on x86_64-linux; nothing is built for aarch64-linux):
+#
+#   planning-elsewhere  aarch64-linux units planned on this machine: the
+#                       plans are built here, name aarch64-linux's host and
+#                       toolchain only, and give aarch64-linux unit
+#                       derivations; the toolchain check is in repo.checks
+#                       then, and only then
+#   planning-default    `planning.pkgs = pkgs` gives the same plans, units
+#                       and products as leaving it unset
+#   planning-errors     the evaluation errors: a toolchain breakbulk cannot
+#                       find for the planning system, a wrapper built for
+#                       the units' system, another pointer width
+#
+# `compare` is for tests/planning/run.sh (`nix run .#test-planning-system`),
+# which plans the same repositories on aarch64-linux itself (binfmt or a
+# builder) and checks that the plans, unit derivations, products and a
+# NixOS configuration's toplevel are the same as planned here.
+{
+  pkgs ? import (
+    let
+      n = (builtins.fromJSON (builtins.readFile ../../flake.lock)).nodes.nixpkgs.locked;
+    in
+    fetchTarball {
+      url = "https://github.com/${n.owner}/${n.repo}/archive/${n.rev}.tar.gz";
+      sha256 = n.narHash;
+    }
+  ) { },
+  breakbulk ? import ../../lib { inherit (pkgs) lib; },
+  unitSystem ? "aarch64-linux",
+}:
+let
+  inherit (pkgs) lib;
+  fixtures = ../fixtures;
+  units = import pkgs.path { system = unitSystem; };
+  planningSystem = pkgs.stdenv.buildPlatform.system;
+  tripleOf = p: p.stdenv.hostPlatform.rust.rustcTarget;
+  unitTriple = tripleOf units;
+
+  # A fixture's repository for the units of `p`, with a clippy variant (a
+  # workspace wrapper, whose path Cargo hashes); `extra` modules on top.
+  repoFor =
+    p: fixture: extra:
+    breakbulk.mkRepository {
+      pkgs = p;
+      tools = breakbulk.mkTools p;
+      root = fixtures + "/${fixture}";
+      modules = [
+        {
+          workspaces.main.variants.default.profile = "dev";
+          workspaces.main.imports = [ (breakbulk.variants.clippy { }) ];
+        }
+      ]
+      ++ extra;
+    };
+  repoOf = repoFor units;
+  planned = fixture: repoOf fixture [ { planning.pkgs = pkgs; } ];
+  fixtureNames = [
+    "same-triple"
+    "walking-skeleton"
+  ];
+
+  planKinds = {
+    default = [
+      "build"
+      "test"
+      "doc"
+    ];
+    clippy = [ "build" ];
+  };
+  # Every plan, unit and product of a repository, as strings.
+  summary =
+    r:
+    let
+      triple = lib.head (lib.attrNames r.workspaces.main.target);
+      vs = r.workspaces.main.target.${triple}.variants;
+      inst = r.workspaces.main.internal.instances.${triple};
+    in
+    {
+      plans = lib.mapAttrs (
+        v: ks: lib.genAttrs ks (k: builtins.readFile "${vs.${v}.plans.${k}}/plan.json")
+      ) planKinds;
+      planDrvs = lib.mapAttrs (v: ks: lib.genAttrs ks (k: vs.${v}.plans.${k})) planKinds;
+      units = lib.mapAttrs (
+        v: ks:
+        lib.genAttrs (lib.filter (k: k != "doc") ks) (
+          k: lib.mapAttrs (_: u: u.drvPath) inst.${v}.units.${k}
+        )
+      ) planKinds;
+      unitSystems = lib.unique (
+        lib.concatMap (
+          v:
+          lib.concatMap (k: map (u: u.system) (lib.attrValues inst.${v}.units.${k})) [
+            "build"
+            "test"
+          ]
+        ) [ "default" ]
+      );
+      products = lib.mapAttrs (_: p: p.drvPath) r.workspaces.main.packages;
+    };
+
+  # A NixOS configuration for the units' system with a product of
+  # same-triple, as how-to/multi-system.md shows it.
+  nixosWith =
+    extra:
+    (import (pkgs.path + "/nixos/lib/eval-config.nix") {
+      system = null;
+      modules = [
+        {
+          nixpkgs.pkgs = units;
+          boot.loader.grub.enable = false;
+          fileSystems."/".device = "/dev/null";
+          system.stateVersion = "25.11";
+          environment.systemPackages = [ (repoOf "same-triple" extra).workspaces.main.packages.app ];
+        }
+      ];
+    }).config.system.build.toplevel.drvPath;
+
+  # The plan's literal store paths.
+  storePathsIn =
+    text:
+    map lib.head (
+      builtins.filter builtins.isList (builtins.split "(${builtins.storeDir}/[0-9a-z]{32}-[^/\"]+)" text)
+    );
+  plain = p: builtins.unsafeDiscardStringContext "${p}";
+
+  elsewhereCheck =
+    let
+      planningToolchain = map plain [
+        pkgs.rustc
+        pkgs.rustc.unwrapped
+        pkgs.cargo
+        pkgs.clippy
+      ];
+      perFixture =
+        fixture:
+        let
+          s = summary (planned fixture);
+          texts = lib.concatMap lib.attrValues (lib.attrValues s.plans);
+          plans = map builtins.fromJSON texts;
+          named = lib.unique (lib.concatMap storePathsIn texts);
+          planDrvs = lib.concatMap lib.attrValues (lib.attrValues s.planDrvs);
+          runs = lib.filter (u: u.kind == "run") (lib.concatMap (p: lib.attrValues p.units) plans);
+        in
+        assert lib.assertMsg (lib.all (
+          d: d.system == planningSystem
+        ) planDrvs) "planning-elsewhere: ${fixture}: a plan is not built on ${planningSystem}";
+        assert lib.assertMsg (
+          s.unitSystems == [ unitSystem ]
+        ) "planning-elsewhere: ${fixture}: units built on ${toString s.unitSystems}";
+        assert lib.assertMsg (lib.all (
+          p: p.host == unitTriple
+        ) plans) "planning-elsewhere: ${fixture}: a plan's host is not ${unitTriple}";
+        assert lib.assertMsg (lib.intersectLists named planningToolchain == [ ])
+          "planning-elsewhere: ${fixture}: the plans name the planning toolchain: ${toString (lib.intersectLists named planningToolchain)}";
+        assert lib.assertMsg (
+          lib.elem (plain units.rustc) named && lib.elem (plain units.cargo) named
+        ) "planning-elsewhere: ${fixture}: the plans do not name the units' rustc and cargo";
+        # Every build script runs on the units' host; a host package's is
+        # also built for it (same-triple's hostdep).
+        assert lib.assertMsg (
+          runs != [ ]
+          && lib.all (
+            u:
+            u.env.HOST == unitTriple
+            && (
+              u.platform == "target" || u.env.CARGO_CFG_TARGET_ARCH == units.stdenv.hostPlatform.parsed.cpu.name
+            )
+          ) runs
+        ) "planning-elsewhere: ${fixture}: a build-script run is not for ${unitTriple}";
+        "${fixture}: ${toString (lib.length named)} store paths in ${toString (lib.length plans)} plans";
+      # The toolchain check is in repo.checks with a planning toolchain of
+      # its own, and only then.
+      namesIn = r: lib.filter (lib.hasPrefix "main/planning") (lib.attrNames r.checks);
+    in
+    assert lib.assertMsg (
+      namesIn (planned "walking-skeleton") == [ "main/planning-toolchain" ]
+      && namesIn (repoOf "walking-skeleton" [ ]) == [ ]
+    ) "planning-elsewhere: the planning toolchain check is missing, or there without planning.pkgs";
+    pkgs.writeText "planning-elsewhere" (lib.concatMapStringsSep "\n" perFixture fixtureNames + "\n");
+
+  defaultCheck =
+    let
+      same =
+        fixture:
+        let
+          unset = summary (repoFor pkgs fixture [ ]);
+          explicit = summary (repoFor pkgs fixture [ { planning.pkgs = pkgs; } ]);
+        in
+        assert lib.assertMsg (
+          removeAttrs unset [ "planDrvs" ] == removeAttrs explicit [ "planDrvs" ]
+          &&
+            lib.mapAttrs (_: lib.mapAttrs (_: plain)) unset.planDrvs
+            == lib.mapAttrs (_: lib.mapAttrs (_: plain)) explicit.planDrvs
+        ) "planning-default: ${fixture}: `planning.pkgs = pkgs` changes the derivations";
+        fixture;
+    in
+    pkgs.writeText "planning-default" (lib.concatMapStringsSep "\n" same fixtureNames + "\n");
+
+  # Evaluation errors, in nested evaluations: builtins.tryEval does not
+  # give the message. The library with the crates mkTools builds.
+  source = lib.fileset.toSource {
+    root = ../..;
+    fileset = lib.fileset.unions [
+      ../../lib
+      ../../crates
+      ../../Cargo.toml
+      ../../Cargo.lock
+    ];
+  };
+  errorsCheck =
+    let
+      expr = body: ''
+        let
+          pkgs = import ${pkgs.path} { system = "${planningSystem}"; };
+          units = import ${pkgs.path} { system = "${unitSystem}"; };
+          bb = import ${source}/lib { inherit (pkgs) lib; };
+          repoWith = modules: bb.mkRepository {
+            pkgs = units;
+            root = ${fixtures + "/walking-skeleton"};
+            modules = [ { planning.pkgs = pkgs; } ] ++ modules;
+          };
+          plan = r: r.workspaces.default.target.${unitTriple}.variants.default.plans.build.drvPath;
+        in
+        builtins.seq (${body}) "evaluated"
+      '';
+      cases = {
+        ok = expr "plan (repoWith [ ])";
+        toolchain = expr ''
+          plan (repoWith [ { workspaces.default.toolchain = { rustc = units.hello; cargo = units.hello; }; } ])
+        '';
+        wrapper = expr ''
+          plan (repoWith [ { workspaces.default.variants.default.rustcWorkspaceWrapper = "''${units.hello}/bin/hello"; } ])
+        '';
+        width = expr ''
+          (bb.mkRepository {
+            pkgs = import ${pkgs.path} { system = "i686-linux"; };
+            root = ${fixtures + "/walking-skeleton"};
+            modules = [ { planning.pkgs = pkgs; } ];
+          }).checks
+        '';
+      };
+      want = {
+        toolchain = "error: breakbulk: workspaces.default.toolchain.planning.rustc is not set: planning runs on ${planningSystem} (`planning.pkgs`), the units on ${unitSystem}";
+        # The nested evaluation has its own store directory.
+        wrapper = "-${units.hello.name}, built for ${unitSystem}; planning runs on ${planningSystem} (`planning.pkgs`) and runs the variant's wrappers";
+        width = "planning runs on another system only of the same operating system and pointer width";
+      };
+    in
+    pkgs.runCommand "planning-errors"
+      (
+        cases
+        // {
+          nativeBuildInputs = [ pkgs.nix ];
+          passAsFile = lib.attrNames cases;
+        }
+      )
+      ''
+        export NIX_CONF_DIR=$TMPDIR/etc NIX_STATE_DIR=$TMPDIR/var/nix NIX_STORE_DIR=$TMPDIR/store
+        export NIX_LOCALSTATE_DIR=$TMPDIR/var NIX_LOG_DIR=$TMPDIR/var/log/nix
+        nix-store --init
+        [ "$(nix-instantiate --read-write-mode --eval $okPath)" = '"evaluated"' ]
+        ${lib.concatStrings (
+          lib.mapAttrsToList (n: msg: ''
+            if nix-instantiate --read-write-mode --eval ${"$"}${n}Path 2> err; then
+              echo "${n} evaluated" >&2
+              exit 1
+            fi
+            grep -F ${lib.escapeShellArg msg} err || { cat err >&2; exit 1; }
+          '') want
+        )}
+        touch $out
+      '';
+in
+{
+  planning-elsewhere = elsewhereCheck;
+  planning-default = defaultCheck;
+  planning-errors = errorsCheck;
+
+  # tests/planning/run.sh: the same repositories planned on each system.
+  compare = {
+    planned = lib.genAttrs fixtureNames (f: removeAttrs (summary (planned f)) [ "planDrvs" ]);
+    native = lib.genAttrs fixtureNames (f: removeAttrs (summary (repoOf f [ ])) [ "planDrvs" ]);
+    nixos = {
+      planned = nixosWith [ { planning.pkgs = pkgs; } ];
+      native = nixosWith [ ];
+    };
+    # The check that the two toolchains are one, which runs both.
+    toolchainCheck = (planned "walking-skeleton").checks."main/planning-toolchain";
+  };
+}

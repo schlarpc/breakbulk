@@ -60,6 +60,11 @@
 # `facts.capabilities` (or `capabilities`, for callers that have only
 # those) overrides any of them. `cargo` is needed only for trimPaths.
 #
+# `planning` (`{ pkgs; rustc; cargo; }`, the toolchain built for the
+# planning package set, lib/planning.nix) is what the probes run, as every
+# planning derivation does; the toolchain itself by default. The facts
+# are the same: the planning check holds the two to one `rustc -vV`.
+#
 # `nixFeatures` (lib/nix-features.nix; default: import from derivation
 # allowed) is the record the probes are checked against; `mayProbe {
 # rustc; cargo; }` says whether `of` may probe that toolchain, which is
@@ -200,6 +205,7 @@ let
       facts ? { },
       capabilities ? { },
       nixFeatures ? featureGates.standalone { },
+      planning ? { inherit pkgs rustc cargo; },
     }:
     let
       unknownFacts = lib.subtractLists factNames (lib.attrNames facts);
@@ -207,7 +213,10 @@ let
       givenCapabilities = lib.filterAttrs (_: v: v != null) (
         (if facts.capabilities or null == null then { } else facts.capabilities) // capabilities
       );
-      probed = probe { inherit pkgs rustc nixFeatures; };
+      probed = probe {
+        inherit (planning) pkgs rustc;
+        inherit nixFeatures;
+      };
       rustcRelease = releaseOf rustc;
       version = if rustcRelease != null then rustcRelease else probed.release;
       fromTable = if rustcRelease != null then llvmVersions.lookup rustcRelease else null;
@@ -218,7 +227,13 @@ let
           let
             r = releaseOf cargo;
           in
-          if r != null then r else (probeCargo { inherit pkgs cargo nixFeatures; }).release;
+          if r != null then
+            r
+          else
+            (probeCargo {
+              inherit (planning) pkgs cargo;
+              inherit nixFeatures;
+            }).release;
       unknown = lib.subtractLists capabilityNames (lib.attrNames givenCapabilities);
       llvmMajor =
         if given ? llvmMajor then
@@ -277,11 +292,13 @@ let
   # A toolchain (`workspaces.<ws>.toolchain`: `rustc`, `cargo`, `facts`
   # as overrides; nixpkgs' by default) with its facts resolved for
   # `pkgs`' build machine, as presets and the workspace's host spec read
-  # it.
+  # it. With `planningPkgs`, the probes run the toolchain's `planning`
+  # build (`toolchain.planning`) there.
   resolve =
     {
       pkgs,
       toolchain ? { },
+      planningPkgs ? null,
     }:
     let
       tc = {
@@ -292,11 +309,19 @@ let
     in
     tc
     // {
-      facts = of {
-        pkgs = pkgs.buildPackages;
-        inherit (tc) rustc cargo;
-        facts = tc.facts or { };
-      };
+      facts = of (
+        {
+          pkgs = pkgs.buildPackages;
+          inherit (tc) rustc cargo;
+          facts = tc.facts or { };
+        }
+        // lib.optionalAttrs (planningPkgs != null && tc ? planning) {
+          planning = {
+            pkgs = planningPkgs.buildPackages;
+            inherit (tc.planning) rustc cargo;
+          };
+        }
+      );
     };
 
   # The capabilities as the planner's `--capabilities` file (every field, a

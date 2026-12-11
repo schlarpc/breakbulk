@@ -89,8 +89,10 @@ rec {
     {
       # The breakbulk-instantiate package (with bin/breakbulk-instantiate).
       breakbulkInstantiate,
-      # The system that runs the instantiate derivation and builds units.
+      # The system that builds units, and the one that runs the
+      # instantiate derivation (`planning.pkgs`'s, lib/planning.nix).
       system,
+      planningSystem ? system,
       # plan.json: a path, or a string such as "${planDrv}/plan.json".
       plan,
       # sources.workspace."<dir relative to the repository root>" = source view
@@ -281,7 +283,7 @@ rec {
 
       unitsJson = derivation {
         name = "${name}.json";
-        inherit system;
+        system = planningSystem;
         builder = "${breakbulkInstantiate}/bin/breakbulk-instantiate";
         args = [
           "--plan"

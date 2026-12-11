@@ -15,7 +15,7 @@ Use it when a new Cargo or rustc release lands, when a check fails after a toolc
 - **Pinned by**: tests that fail if the assumption changes. Flake checks (`nix flake check`, names as in `checks.<system>`) run real Cargo or rustc. Rust tests (`nix develop -c cargo test`, names as `module::tests::name`) check breakbulk's own copy of a rule against hand-written input; they do not run Cargo, so they pin the copy, not the assumption. An entry counts as pinned only when a flake check would fail.
 - **If it changes**: what goes wrong, and whether anything fails loudly.
 
-Status of the 95 entries: 95 pinned; [Gaps](#gaps) lists none. A check (`docs-assumptions-summary`) holds the summary table and these counts to the entries.
+Status of the 96 entries: 96 pinned; [Gaps](#gaps) lists none. A check (`docs-assumptions-summary`) holds the summary table and these counts to the entries.
 
 ## Summary
 
@@ -39,6 +39,7 @@ Status of the 95 entries: 95 pinned; [Gaps](#gaps) lists none. A check (`docs-as
 | [T16](#t16-rustc-wrappers-and-the-files-beside-a-crate) | Rustc wrappers and the files beside a crate | yes |
 | [T17](#t17-cargo-docs-rustdoc-commands) | `cargo doc`'s rustdoc commands | yes |
 | [T18](#t18-clippys-cargo-lint-group-runs-cargo-metadata) | Clippy's `cargo` lint group runs `cargo metadata` | yes |
+| [T19](#t19-what-cargo-learns-about-its-host) | What Cargo learns about its host | yes |
 | [S1](#s1-sentinel-placement-and-shapes) | Sentinel placement and shapes | yes |
 | [S2](#s2-sentinels-change-no-unit-identity) | Sentinels change no unit identity | yes |
 | [S3](#s3-link-arg-kinds-cargo-accepts-per-package) | Link-arg kinds Cargo accepts per package | yes |
@@ -280,6 +281,15 @@ Status of the 95 entries: 95 pinned; [Gaps](#gaps) lists none. A check (`docs-as
 - **Holds for.** 1.99.
 - **Pinned by.** `products-variants-clippy-cargo-group`: a member whose `[workspace.lints]` deny the group fails naming another member's missing description, and a member that denies the dependency graph's lints passes, both as under plain `cargo clippy`; without `cargoMetadata` the member fails with the hint; the lint and argument orders. Rust: `compile::tests::cargo_metadata_failure_names_the_option`, `tests::wrapper_units_get_the_metadata_cargo` (instantiate).
 - **If it changes.** Clippy asking Cargo with other arguments reaches the real `cargo`, which cannot load the workspace from the unit's view: the unit reports `could not read cargo metadata`, with the hint, and `products-variants-clippy-cargo-group` fails.
+
+### T19. What Cargo learns about its host
+
+- **Assumption.** Cargo learns its host triple only from the `host:` line of `rustc -vV`, sent through the wrapper; everything else it asks rustc about the host is a `--print` query without `--target`; and rustc given `--target <host>` answers those queries, and a host compile's `--print=file-names`, as rustc built for that host does. Of what Cargo hashes into `-C metadata`, only the workspace wrapper's path depends on where it runs, besides `-vV`: it hashes the path as given, with std's `Hash for Path`, whose result depends on the pointer width. So a plan made on another system of the same operating system and pointer width, with rustc answering as the units' host and the toolchain's store paths replaced, is the plan the units' system makes.
+- **Where.** `crates/breakbulk-shim/src/host.rs` (`query`, `with_target`, `rewrite_version`), `compile.rs` (`file_names`); `crates/breakbulk-plan/src/trace.rs` (`run`: `--host`, `RUSTC_WORKSPACE_WRAPPER` as the units' path), `spec.rs` (`prepare_for`), `store_paths.rs`; `lib/planning.nix` (`elsewhere`, `forPlan`).
+- **Upstream.** cargo `0.100.0` and master (December 2026): `src/util/rustc.rs` `Rustc::new` (`-vV` through `wrapped(workspace_wrapper).wrapped(wrapper)`, `extract("host: ")`); `src/compiler/build_context/target_info.rs` `TargetInfo::new` (`kind.add_target_arg`, a `--target` for `CompileKind::Target` only, on the `--print=file-names … --print=cfg` probe, its `crate_type_process` copy and the `-Zbuild-std` `--print=target-spec-json`; `sysroot_target_libdir` from `rustc.host`), `RustcTargetData::new` (the host's config by `rustc.host`); `src/compiler/custom_build.rs` (`HOST`); `src/compiler/build_runner/compilation_files.rs` `compute_metadata` (`unit.kind.fingerprint_hash()`, a custom target by its spec's contents; `hash_rustc_version`; the workspace wrapper's `path.hash` for members); the other `rustc.process()` uses (`cargo rustc --print`, `--print target-list`, `--explain`) are not traced. std `library/std/src/path.rs` (`impl Hash for Path`: `chunk_bits.rotate_right(2)` on a `usize`). Checked for this page; planning i686-linux units on x86_64-linux gave other `-C metadata` for a clippy variant's members, and the same with the units' 32-bit cargo.
+- **Holds for.** 1.99 (nixpkgs' toolchain, x86_64-linux planning aarch64-linux units).
+- **Pinned by.** `planning-elsewhere` (the plans name the units' host and toolchain only; build-script runs get the units' `HOST` and `CARGO_CFG_*`); `nix run .#test-planning-system` compares the plans with those made on aarch64-linux byte for byte (not a flake check: it needs binfmt or a builder). Rust: `host::tests::host_probes_get_a_target`, `host::tests::version_host_line` (shim), `store_paths::tests::strings_and_keys` (plan).
+- **If it changes.** A host fact Cargo learns another way is the planning machine's: `planning-elsewhere` fails when it shows in a run's `HOST` or `CARGO_CFG_*`, and the comparison fails on any other plan difference; planning on the units' own system is unaffected.
 
 ## Sentinels and the placement of build-script output
 

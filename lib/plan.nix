@@ -22,6 +22,12 @@
 #     cargoConfig = null;    # the variant's Cargo config file (TOML), or null
 #     capabilities = null;   # the toolchain's capabilities (null: toolchainFacts')
 #     trimPaths = "auto";    # Cargo's trim-paths: "auto", "on" or "off"
+#     # Planning for units built on another system (lib/planning.nix
+#     # forPlan): their host triple, and each store path built for this
+#     # plan's system (`cargo`, `rustc`, a custom target's spec) with the
+#     # units' build of it.
+#     host = null;
+#     storePaths = [ { planning = "/nix/store/…"; unit = "/nix/store/…"; } ];
 #   };
 #   "${plan}/plan.json"
 #
@@ -78,6 +84,11 @@
       # The planning machine's dynamic-library path variable, `{ var; sep; }`
       # (testRuns.dylibPathOf of its target traits): the plan's `dylibPath`.
       dylibPath,
+      # The units' host triple when they build on another system than this
+      # plan, or null. Strings without context, as `spec`'s: planning never
+      # runs the units' toolchain.
+      host ? null,
+      storePaths ? [ ],
     }:
     let
       caps =
@@ -172,7 +183,15 @@
       ++ lib.optionals (spec != null) [
         "--spec"
         (builtins.toFile "breakbulk-spec.json" (util.devirtualizeAndDiscard (builtins.toJSON spec)))
-      ];
+      ]
+      ++ lib.optionals (host != null) [
+        "--host"
+        host
+      ]
+      ++ lib.concatMap (p: [
+        "--store-path"
+        (util.devirtualizeAndDiscard "${p.planning}=${p.unit}")
+      ]) storePaths;
     in
     pkgs.runCommand "${name}-${kind}"
       {

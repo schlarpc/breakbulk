@@ -246,6 +246,26 @@
           };
         }
         // nixpkgs.lib.optionalAttrs (pkgs.stdenv.buildPlatform.system == "x86_64-linux") {
+          # aarch64-linux units planned here against planned on
+          # aarch64-linux (tests/planning/run.sh): needs binfmt emulation or
+          # an aarch64-linux builder, so it is not a flake check.
+          #   nix run .#test-planning-system [-- nix options]
+          test-planning-system = {
+            type = "app";
+            program = toString (
+              pkgs.writeShellScript "test-planning-system" ''
+                export PATH=$PATH:${
+                  nixpkgs.lib.makeBinPath [
+                    pkgs.coreutils
+                    pkgs.diffutils
+                    pkgs.jq
+                  ]
+                }
+                export REPO=''${REPO:-${self}}
+                exec ${pkgs.bash}/bin/bash "$REPO/tests/planning/run.sh" "$@"
+              ''
+            );
+          };
           # The Android fixture's tests on the Android emulator, with KVM
           # (tests/presets/android-emulator.nix): downloads the NDK, the
           # emulator and a system image (unfree), so it is not a flake
@@ -480,6 +500,12 @@
             differential = d.differential;
             instantiate-eval = t.eval-checks;
           }
+          # Planning on another system (`planning.pkgs`): aarch64-linux
+          # units planned here, the default unchanged, the errors.
+          // builtins.removeAttrs (import ./tests/planning {
+            inherit pkgs;
+            breakbulk = self.lib;
+          }) [ "compare" ]
           # The same on rust-overlay's 1.95, 1.97 and nightly, 6 seeds each.
           // nixpkgs.lib.mapAttrs' (n: v: nixpkgs.lib.nameValuePair "differential-${n}" v) d.versions
           # Directive error paths against real Cargo, on the same releases:

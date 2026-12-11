@@ -91,6 +91,7 @@ else
     cdylib-debug ui-dist build-script-outputs manifest-dir nested-cargo rustc-private lazy-strings
     declared-paths run-files-ca-off roots-override docs docs-deps source-overlay
     same-workspace-products package-named-build lint-groups-priority cargo-lint-group
+    planning-system
   )
 fi
 
@@ -185,8 +186,11 @@ done
 # --- the private store ------------------------------------------------------
 
 mkdir -p "$WORK/etc" "$WORK/cache" "$WORK/store"
+# The system Nix's other systems (planning-system's aarch64-linux units, by
+# binfmt emulation or as the system Nix has them).
 cat >"$WORK/etc/nix.conf" <<EOF
 experimental-features = nix-command ca-derivations dynamic-derivations
+extra-platforms = $(nix config show extra-platforms 2>/dev/null || true)
 sandbox = true
 substituters =
 build-users-group =

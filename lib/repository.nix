@@ -19,10 +19,15 @@
 #   repo.workspaces.<ws>.plans.<triple>.<v>.{build,test,doc}  the plan derivations
 #   repo.workspaces.<ws>.devShell
 #   repo.workspaces.<ws>.toolchain.{rustc,cargo,clippy,rustfmt}   resolved
+#   repo.workspaces.<ws>.toolchain.planning.{rustc,cargo,clippy}   the
+#                                                  same, built for planning
 #   repo.workspaces.<ws>.instances.<triple>.<v>           the mkWorkspace results
 #   repo.workspaces.<ws>.vendor.{dir,configFile,cargoHome}  the locked
 #                                                         dependencies, vendored
 #   repo.checks."<ws>/<triple>/<pkg>/<name>"              flattened
+#   repo.checks."<ws>/planning-toolchain"                 with a planning
+#                                                         toolchain of its own:
+#                                                         it is the workspace's
 #   repo.apps."<ws>/<triple>/<pkg>/test-<name>"           every test app, flake app shape
 #   repo.sources.<crate> / ."<crate>@<version>"           fetched crate sources
 #   repo.explainSharing { a; b; package; }                why units differ (lib/explain-sharing.nix)
@@ -86,6 +91,7 @@
   targetTraits,
   toolchainFacts,
   featureGates,
+  planningLib,
   # The whole library (lib/default.nix), for modules' `breakbulk` argument.
   breakbulkLib,
 }:
@@ -101,6 +107,9 @@ in
   modules ? [ ],
   specialArgs ? { },
   tools ? defaultTools pkgs,
+  # breakbulk's tools for the planning system (`planning.pkgs`); null:
+  # `tools` when it is `pkgs`' system, else `defaultTools planning.pkgs`.
+  planningTools ? null,
 }@args:
 let
   userModules = args.modules or [ ];
@@ -178,9 +187,10 @@ let
     path:
     let
       wsDir = util.normalizeRel path;
-      drv = breakbulkLib.mkBuildTarget pkgs {
-        configSkeleton = breakbulkLib.skeleton.mkConfigSkeleton pkgs { inherit root wsDir; };
-        inherit wsDir tools;
+      drv = breakbulkLib.mkBuildTarget planningPkgs {
+        configSkeleton = breakbulkLib.skeleton.mkConfigSkeleton planningPkgs { inherit root wsDir; };
+        inherit wsDir;
+        tools = planningTools;
         name = "breakbulk-build-target";
       };
     in
@@ -214,6 +224,16 @@ let
 
   nativeTriple = targetTraits.nativeTriple pkgs;
 
+  # Where the planning derivations run (lib/planning.nix).
+  planningPkgs = cfg.planning.pkgs;
+  planningTools =
+    if args.planningTools or null != null then
+      args.planningTools
+    else if planningLib.elsewhere { inherit pkgs planningPkgs; } then
+      defaultTools planningPkgs
+    else
+      tools;
+
   fetchArgs = {
     inherit (cfg)
       registries
@@ -240,6 +260,14 @@ let
     wsName: _:
     mkVendor pkgs {
       inherit fetch;
+      entries = locks.${wsName};
+    }
+  ) cfg.workspaces;
+  planningFetch = mkFetch planningPkgs fetchArgs;
+  planningVendors = lib.mapAttrs (
+    wsName: _:
+    mkVendor planningPkgs {
+      fetch = planningFetch;
       entries = locks.${wsName};
     }
   ) cfg.workspaces;
@@ -782,7 +810,12 @@ let
       repoDef = cfg.targets.${triple} or null;
       wsDef = ws.targets.${triple} or null;
       e = breakbulkLib.evalTargetSpec {
-        inherit pkgs triple specialArgs;
+        inherit
+          pkgs
+          triple
+          specialArgs
+          planningPkgs
+          ;
         inherit (ws) toolchain;
         workspace = workspaceArgOf wsName;
         modules = lib.optional (repoDef != null) repoDef ++ lib.optional (wsDef != null) wsDef;
@@ -1225,10 +1258,16 @@ let
               )
             )
           );
-        vendor = vendors.${wsName};
+        vendor = planningVendors.${wsName};
+        unitVendor = vendors.${wsName};
+        planning = {
+          pkgs = planningPkgs;
+          tools = planningTools;
+          toolchain = { inherit (ws.toolchain.planning) rustc cargo clippy; };
+        };
         path = ws.path;
         toolchain = {
-          inherit (ws.toolchain) rustc cargo;
+          inherit (ws.toolchain) rustc cargo clippy;
           inherit (ws.toolchain.facts) capabilities;
         };
         target = triple;
@@ -1627,6 +1666,21 @@ let
     ) workspaces
     // lib.concatMapAttrs (
       wsName: ws: lib.optionalAttrs ws.fmt.enable { "${wsName}/fmt" = fmtCheck wsName ws; }
+    ) cfg.workspaces
+    // lib.concatMapAttrs (
+      wsName: ws:
+      let
+        tc = ws.toolchain;
+      in
+      lib.optionalAttrs (tc.planning.rustc != tc.rustc || tc.planning.cargo != tc.cargo) {
+        "${wsName}/planning-toolchain" = planningLib.toolchainCheck {
+          inherit pkgs planningPkgs;
+          toolchain = tc;
+          planning = tc.planning;
+          name = "${wsName}-planning-toolchain";
+          option = "workspaces.${wsName}.toolchain.planning";
+        };
+      }
     ) cfg.workspaces;
   checks =
     let

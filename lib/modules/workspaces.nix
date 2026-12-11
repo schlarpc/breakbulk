@@ -14,6 +14,7 @@ let
   bt = import ./types.nix { inherit lib; };
   inherit (import ./package-settings.nix { inherit lib; }) settingsModule;
   nativeTriple = (import ../target-traits.nix { inherit lib; }).nativeTriple pkgs;
+  planningPkgs = config.planning.pkgs;
   util = import ../util.nix { inherit lib; };
   manifest = import ../manifest.nix { inherit lib util; };
   inherit
@@ -1033,6 +1034,57 @@ let
                   component has both programs).
                 '';
               };
+              planning = mkOption {
+                type = types.submodule (p: {
+                  options =
+                    lib.genAttrs
+                      [
+                        "rustc"
+                        "cargo"
+                        "clippy"
+                      ]
+                      (
+                        n:
+                        mkOption {
+                          type = types.package;
+                          default = breakbulk.planning.toolchainDefault {
+                            inherit pkgs planningPkgs;
+                            toolchain = tc.config;
+                            planning = p.config;
+                            name = n;
+                            option = "workspaces.${name}.toolchain.planning.${n}";
+                          };
+                          defaultText = lib.literalMD (
+                            "`${n}` when [`planning.pkgs`](repository.md#planningpkgs) is for the units' system; "
+                            + "on another system, `planning.pkgs.${n}` when `${n}` is `pkgs.${n}`"
+                            + lib.optionalString (n == "clippy") ", and `planning.rustc` when `clippy` is `rustc`"
+                            + "; else required"
+                          );
+                          description = "The workspace's `${n}` built for the planning system.";
+                        }
+                      );
+                });
+                default = { };
+                example = lib.literalExpression ''
+                  {
+                    rustc = planningPkgs.rust-bin.stable."1.95.0".minimal;
+                    cargo = planningPkgs.rust-bin.stable."1.95.0".minimal;
+                  }
+                '';
+                description = ''
+                  The toolchain the planner runs: this toolchain built
+                  for the system of [`planning.pkgs`](repository.md#planningpkgs).
+                  Planning on another system than the units' needs it, as
+                  the planner runs rustc, cargo and the variants' rustc
+                  drivers there; breakbulk finds nixpkgs' own toolchain in
+                  `planning.pkgs`, and any other must be given (a
+                  rust-overlay toolchain: the same `rust-bin` expression
+                  in the planning package set). Its `rustc -vV` must be
+                  this toolchain's but for the `host:` line, and its `cargo
+                  -V` the same:
+                  `repo.checks."<ws>/planning-toolchain"` checks both.
+                '';
+              };
               facts = mkOption {
                 type = types.submodule {
                   options = {
@@ -1160,7 +1212,7 @@ let
                   triple = (import ../target-traits.nix { inherit lib; }).nativeTriple pkgs.buildPackages;
                   inherit
                     (breakbulk.toolchainFacts.resolve {
-                      inherit pkgs;
+                      inherit pkgs planningPkgs;
                       inherit (config) toolchain;
                     })
                     facts

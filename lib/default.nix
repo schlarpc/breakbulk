@@ -28,6 +28,7 @@
 #   breakbulk.mkCargoEnv pkgs { ... }     the dev shell's cargo-env.json (lib/plan.nix)
 #   breakbulk.mkBuildTarget pkgs { ... }  the project's build.target (lib/plan.nix)
 #   breakbulk.mkMetadataCargo pkgs { ... }  a `cargo` answering `cargo metadata` (lib/plan.nix)
+#   breakbulk.planning                    planning on another system (lib/planning.nix)
 # The module-system entry point:
 #   breakbulk.mkRepository { pkgs; root; modules; }  (lib/repository.nix)
 #   breakbulk.modules           the option declarations (lib/modules)
@@ -139,6 +140,7 @@ let
       ;
   };
   runners = import ./runners.nix { inherit lib; };
+  planningLib = import ./planning.nix { inherit lib util targetTraits; };
   wrappers = import ./wrappers.nix { inherit lib util; };
   testRunners = import ./test-runners.nix { inherit lib util; };
   presetsLib = import ./presets {
@@ -178,13 +180,16 @@ let
       # presets read its tools (wasmWeb's runner) and its lock (the
       # libclang choice).
       workspace ? null,
+      # The planning package set (`planning.pkgs`), where the toolchain's
+      # `planning` build is probed for facts; null: the toolchain itself.
+      planningPkgs ? null,
     }:
     let
       first = lib.evalModules {
         modules = [ ./modules/target-spec.nix ] ++ modules;
         specialArgs = {
           inherit pkgs workspace;
-          toolchain = toolchainFacts.resolve { inherit pkgs toolchain; };
+          toolchain = toolchainFacts.resolve { inherit pkgs toolchain planningPkgs; };
           name = triple;
           breakbulk = self;
           breakbulkPresets = presets;
@@ -279,6 +284,7 @@ let
       mkPlan
       mkCargoEnv
       mkMetadataCargo
+      planningLib
       testRuns
       testApps
       dynamic
@@ -308,6 +314,7 @@ let
       targetTraits
       toolchainFacts
       featureGates
+      planningLib
       ;
     variantsLib = variants;
     breakbulkLib = self;
@@ -339,6 +346,7 @@ let
       cargoCommands
       ;
     nixFeatures = featureGates;
+    planning = planningLib;
     # The constructors of the built-in `sources` entries.
     sourceSteps = sourceViews.steps;
 

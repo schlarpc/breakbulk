@@ -568,6 +568,23 @@ let
     # its RUNPATH.
     rustc-private = products.rustcPrivate;
 
+    # aarch64-linux units planned on this machine (`planning.pkgs`): the
+    # plans and outer derivations are built here, the units on
+    # aarch64-linux (binfmt emulation or a builder).
+    planning-system =
+      let
+        units = import pkgs.path { system = "aarch64-linux"; };
+      in
+      breakbulk.mkRepository {
+        pkgs = units;
+        tools = breakbulk.mkTools units;
+        root = fixtures + "/same-triple";
+        modules = testArgs.extraModules ++ [
+          oneWs
+          { planning.pkgs = pkgs; }
+        ];
+      };
+
     # tests/presets
     same-triple = presetFixtures.sameTriple;
     static-musl = presetFixtures.musl;

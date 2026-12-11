@@ -100,6 +100,7 @@ let
       breakbulkDrv,
       outerName,
       system,
+      planningSystem ? system,
       plan,
       roots,
       doctests ? { },
@@ -173,7 +174,7 @@ let
       outer = derivation (
         {
           name = outerName;
-          inherit system;
+          system = planningSystem;
           builder = "${breakbulkDrv}/bin/breakbulk-drv";
           args = [
             "--plan"

@@ -4,20 +4,21 @@ Many flakes define outputs for several systems, for example with the
 `nix-systems/default` input, which includes macOS, or a NixOS
 configuration for a Raspberry Pi. In IFD mode (the default on stable
 Nix), breakbulk can only evaluate the outputs of systems you can build
-on.
+on, unless it plans them on a system you can build on
+([`planning.pkgs`](#a-configuration-that-plans-on-your-machine)).
 
 ## Why
 
 In IFD mode, check and package names come from the plans. Planning runs
-Cargo with the target system's rustc as the host compiler, so it must run
-on that system. A command that evaluates every system's outputs therefore
-needs a builder for each one:
+Cargo with the target system's rustc as the host compiler, so by default
+it runs on that system. A command that evaluates every system's outputs
+therefore needs a builder for each one:
 
 | Command | IFD mode | Dynamic-derivation mode |
 | --- | --- | --- |
 | `nix flake check`, `nix flake show` | fine: other systems are left out | fine |
 | `nix flake check --all-systems`, `nix flake show --all-systems` | fails with `Required system: 'aarch64-darwin'` while planning for that system | other systems' check names and `drvPath`s evaluate |
-| `nix flake check` with a `nixosConfigurations` entry for another system | fails with `Required system: 'aarch64-linux'` (see [below](#nixos-configurations-for-another-system)) | fine |
+| `nix flake check` with a `nixosConfigurations` entry for another system | fails with `Required system: 'aarch64-linux'`, unless it plans on your system (see [below](#nixos-configurations-for-another-system)) | fine |
 | `nix eval .#packages.aarch64-linux.app.drvPath`, a deploy tool that evaluates another system's configuration | fails the same way | fine |
 
 ## What to do
@@ -67,8 +68,11 @@ to a deploy tool such as deploy-rs that evaluates it on your workstation.
 Evaluation needs the builder, not only building: in IFD mode breakbulk
 imports its plans while Nix evaluates, so Nix builds them then.
 
-You have three ways out:
+You have four ways out:
 
+- Plan on your own machine with `planning.pkgs`, as below. Evaluation
+  then needs no aarch64-linux builder; building the packages still does,
+  and they are the same native aarch64-linux packages as without it.
 - Build the configuration's packages on your own machine as a cross
   target, as below. Evaluation and building then need no aarch64-linux
   builder.
@@ -76,6 +80,68 @@ You have three ways out:
   emulation (`boot.binfmt.emulatedSystems = [ "aarch64-linux" ];` on a
   NixOS machine). Planning then runs there, during evaluation.
 - Use dynamic-derivation mode, where evaluation plans nothing.
+
+### A configuration that plans on your machine
+
+Give the repository your machine's package set as
+[`planning.pkgs`](../reference/options/repository.md#planningpkgs):
+
+```nix
+outputs = { self, nixpkgs, breakbulk }:
+  let
+    # The machine that evaluates the configuration.
+    planningPkgs = nixpkgs.legacyPackages.x86_64-linux;
+  in
+  {
+    nixosConfigurations.board = nixpkgs.lib.nixosSystem {
+      modules = [
+        ({ pkgs, ... }: {
+          nixpkgs.hostPlatform = "aarch64-linux";
+          environment.systemPackages = [
+            (breakbulk.lib.mkRepository {
+              inherit pkgs;
+              root = self;
+              modules = [ { planning.pkgs = planningPkgs; } ];
+            }).workspaces.default.packages.app
+          ];
+        })
+        # … the rest of the configuration
+      ];
+    };
+  };
+```
+
+breakbulk then plans on x86_64-linux with nixpkgs' x86_64-linux rustc and
+cargo, and the plans name the aarch64-linux toolchain: `nix flake check`
+evaluates the configuration with no aarch64-linux builder. The packages
+are the same derivations as when planning on aarch64-linux, so a binary
+cache of them serves both, and building them still needs an
+aarch64-linux builder (or a cache that has them).
+
+- A toolchain other than nixpkgs' needs its x86_64-linux build as
+  [`toolchain.planning`](../reference/options/workspaces.md#workspacesnametoolchainplanning),
+  for example the same rust-overlay expression in `planningPkgs`:
+
+  ```nix
+  workspaces.default.toolchain = {
+    rustc = pkgs.rust-bin.stable."1.95.0".minimal;
+    cargo = pkgs.rust-bin.stable."1.95.0".minimal;
+    planning.rustc = planningPkgs.rust-bin.stable."1.95.0".minimal;
+    planning.cargo = planningPkgs.rust-bin.stable."1.95.0".minimal;
+  };
+  ```
+
+  The check `<ws>/planning-toolchain` (in `repo.checks`) fails when the
+  two are not one release.
+- The planning system must be of the same operating system and pointer
+  width as the configuration's: x86_64-linux for aarch64-linux, not for
+  i686-linux or a Mac.
+- The configuration names the planning system in its own code, so
+  evaluating it on a third system, or on an aarch64-linux machine, needs
+  an x86_64-linux builder (or a cache with the plans).
+- In dynamic-derivation mode nothing is planned during evaluation anyway;
+  `planning.pkgs` there only moves planning to x86_64-linux at build
+  time.
 
 ### A configuration that takes cross-built packages
 

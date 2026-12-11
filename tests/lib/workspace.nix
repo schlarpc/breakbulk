@@ -39,6 +39,7 @@ let
       ;
     featureGates = breakbulk.nixFeatures;
     targetTraitsLib = breakbulk.targetTraits;
+    planningLib = breakbulk.planning;
   };
   inherit (breakbulk) packageSettings;
 in

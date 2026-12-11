@@ -1216,6 +1216,80 @@ null
 *Declared by:*
  - [lib/modules/workspaces\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/workspaces.nix)
 
+## `workspaces.<name>.toolchain.planning`
+
+The toolchain the planner runs: this toolchain built
+for the system of [` planning.pkgs `](repository\.md\#planningpkgs)\.
+Planning on another system than the units’ needs it, as
+the planner runs rustc, cargo and the variants’ rustc
+drivers there; breakbulk finds nixpkgs’ own toolchain in
+` planning.pkgs `, and any other must be given (a
+rust-overlay toolchain: the same ` rust-bin ` expression
+in the planning package set)\. Its ` rustc -vV ` must be
+this toolchain’s but for the ` host: ` line, and its ` cargo -V ` the same:
+` repo.checks."<ws>/planning-toolchain" ` checks both\.
+
+*Type:*
+submodule
+
+*Default:*
+
+```nix
+{ }
+```
+
+*Example:*
+
+```nix
+{
+  rustc = planningPkgs.rust-bin.stable."1.95.0".minimal;
+  cargo = planningPkgs.rust-bin.stable."1.95.0".minimal;
+}
+
+```
+
+*Declared by:*
+ - [lib/modules/workspaces\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/workspaces.nix)
+
+## `workspaces.<name>.toolchain.planning.cargo`
+
+The workspace’s ` cargo ` built for the planning system\.
+
+*Type:*
+package
+
+*Default:*
+` cargo ` when [` planning.pkgs `](repository\.md\#planningpkgs) is for the units’ system; on another system, ` planning.pkgs.cargo ` when ` cargo ` is ` pkgs.cargo `; else required
+
+*Declared by:*
+ - [lib/modules/workspaces\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/workspaces.nix)
+
+## `workspaces.<name>.toolchain.planning.clippy`
+
+The workspace’s ` clippy ` built for the planning system\.
+
+*Type:*
+package
+
+*Default:*
+` clippy ` when [` planning.pkgs `](repository\.md\#planningpkgs) is for the units’ system; on another system, ` planning.pkgs.clippy ` when ` clippy ` is ` pkgs.clippy `, and ` planning.rustc ` when ` clippy ` is ` rustc `; else required
+
+*Declared by:*
+ - [lib/modules/workspaces\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/workspaces.nix)
+
+## `workspaces.<name>.toolchain.planning.rustc`
+
+The workspace’s ` rustc ` built for the planning system\.
+
+*Type:*
+package
+
+*Default:*
+` rustc ` when [` planning.pkgs `](repository\.md\#planningpkgs) is for the units’ system; on another system, ` planning.pkgs.rustc ` when ` rustc ` is ` pkgs.rustc `; else required
+
+*Declared by:*
+ - [lib/modules/workspaces\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/workspaces.nix)
+
 ## `workspaces.<name>.toolchain.rustc`
 
 rustc (with ` bin/rustc ` and ` bin/rustdoc `)\.

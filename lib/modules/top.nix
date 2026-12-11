@@ -1,8 +1,14 @@
-# Repository-wide options: delivery mode, source strictness, fetching,
-# and the curated defaults for -sys crates (lib/sys-defaults.nix), for
-# the dependents of crates (lib/sys-defaults-dependents.nix) and for the
-# hints of failed build scripts (lib/build-script-hints.json).
-{ lib, config, ... }:
+# Repository-wide options: delivery mode, where planning runs, source
+# strictness, fetching, and the curated defaults for -sys crates
+# (lib/sys-defaults.nix), for the dependents of crates
+# (lib/sys-defaults-dependents.nix) and for the hints of failed build
+# scripts (lib/build-script-hints.json).
+{
+  lib,
+  config,
+  pkgs,
+  ...
+}:
 let
   inherit (lib) types mkOption;
   bt = import ./types.nix { inherit lib; };
@@ -63,9 +69,43 @@ in
         fails the same way without a builder for it (so does a deploy
         tool that evaluates it). `dynamic` evaluates every system without
         builders. With `ifd`, list only the systems you can build on (the
-        common `nix-systems/default` includes darwin), and give a
-        configuration for another system packages cross-built on yours
+        common `nix-systems/default` includes darwin), and have a
+        configuration for another system plan on yours
+        ([`planning.pkgs`](#planningpkgs)) or take packages cross-built on
+        yours
         ([Use a flake with several systems](../../how-to/multi-system.md#nixos-configurations-for-another-system)).
+      '';
+    };
+
+    planning.pkgs = mkOption {
+      type = types.raw;
+      default = pkgs;
+      defaultText = lib.literalExpression "pkgs";
+      example = lib.literalExpression ''import nixpkgs { system = "x86_64-linux"; }'';
+      description = ''
+        The package set planning is built with, and so the system it runs
+        on: the skeleton, the vendor directory, breakbulk's tools, the
+        toolchain probes, the plans, instantiation and source prediction.
+        Units, products, checks and test runs are built with `pkgs`.
+
+        Set it to plan on another system than `pkgs`', of the same
+        operating system and pointer width: a NixOS configuration for aarch64-linux whose
+        packages come from this repository, evaluated on x86_64-linux in
+        `ifd` mode, then plans on x86_64-linux and builds nothing for
+        aarch64-linux to evaluate. The planner runs each workspace's
+        [`toolchain.planning`](workspaces.md#workspacesnametoolchainplanning),
+        that toolchain built for this system; rustc answers Cargo as the
+        units' host, and the plan names the units' toolchain, so the
+        plan, the unit derivations and the products are the same as when
+        planning on `pkgs`' system.
+        `repo.checks."<ws>/planning-toolchain"` checks that the two
+        toolchains are one release. Evaluating on a third system then
+        needs a builder for this one
+        ([Use a flake with several systems](../../how-to/multi-system.md#nixos-configurations-for-another-system)).
+
+        In `dynamic` mode evaluation plans nothing either way; the plans
+        and the outer derivations are built on this system, which must
+        then have a builder with `builder-rpc-v0`.
       '';
     };
 

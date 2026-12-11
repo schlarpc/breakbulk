@@ -45,6 +45,10 @@
 #   packageOverrides."<name>@<version>" = { host = { env; envCapture; };
 #     target = { ... }; }      as breakbulk.instantiate takes them
 #   targetEnv = { };           the target spec's env (target units only)
+#   planning = { pkgs; tools; toolchain = { rustc; cargo; clippy; }; }
+#                              where the planning derivations run (the
+#                              repository's `planning.pkgs`, lib/planning.nix);
+#                              each defaults to the units' own
 # Path packages outside the workspace root (in the skeleton's closure) get
 # source views too, keyed by their directory like members.
 #   ws.testRuns.<pkg>.<binary> test-run derivations (lib/test-runs.nix)
@@ -77,6 +81,7 @@
   mkPlan,
   mkCargoEnv,
   mkMetadataCargo,
+  planningLib,
   testRuns,
   testApps,
   dynamic,
@@ -216,9 +221,14 @@ pkgs:
   targetPackageSet ? pkgs,
   targetStdenv ? null,
   hostStdenv ? null,
-  # The workspace's vendor directory (mkVendor); mkRepository passes one per
-  # workspace, so its targets and variants do not each evaluate it again.
+  # The workspace's vendor directory (mkVendor) for planning, and the one
+  # for the units' system; mkRepository passes them once per workspace, so
+  # its targets and variants do not each evaluate them again.
   vendor ? null,
+  unitVendor ? null,
+  # The package set, breakbulk's tools and the toolchain planning runs
+  # with (lib/planning.nix); the units' own by default.
+  planning ? { },
 }:
 let
   wsDir = util.normalizeRel path;
@@ -234,10 +244,22 @@ let
     e.config // { inherit (e) runs; };
   system = pkgs.stdenv.buildPlatform.system;
 
+  planningPkgs = planning.pkgs or pkgs;
+  planningTools = planning.tools or tools;
+  planningToolchain = planning.toolchain or toolchain;
+  planningSystem = planningPkgs.stdenv.buildPlatform.system;
+
   fetch = mkFetch pkgs fetchArgs;
   entries = lockfile.read (root + "/${util.joinRel wsDir "Cargo.lock"}");
-  vendored = if vendor != null then vendor else mkVendor pkgs { inherit fetch entries; };
-  skel = skeleton.mkSkeleton pkgs { inherit root wsDir; };
+  vendored =
+    if vendor != null then
+      vendor
+    else
+      mkVendor planningPkgs {
+        fetch = mkFetch planningPkgs fetchArgs;
+        inherit entries;
+      };
+  skel = skeleton.mkSkeleton planningPkgs { inherit root wsDir; };
 
   # Cargo's package id for a lockfile entry: the source (for git, with its
   # `git+` protocol and reference query, without the locked revision), then
@@ -437,8 +459,8 @@ let
   # does not make, and reads the same in both delivery modes.
   explainPredictions = derivation {
     name = "${name}-explain-predictions";
-    inherit system;
-    builder = "${tools.breakbulk-predict}/bin/breakbulk-predict";
+    system = planningSystem;
+    builder = "${planningTools.breakbulk-predict}/bin/breakbulk-predict";
     args = [
       "--explain"
       (builtins.toFile "predict.json" (
@@ -454,8 +476,8 @@ let
   };
   predictOut = derivation {
     name = "${name}-predicted-views";
-    inherit system;
-    builder = "${tools.breakbulk-predict}/bin/breakbulk-predict";
+    system = planningSystem;
+    builder = "${planningTools.breakbulk-predict}/bin/breakbulk-predict";
     args = [
       "--spec"
       # Without each view's fallback, which this derivation does not read:
@@ -552,9 +574,10 @@ let
             lints = lintsOf (readToml v.dir);
           }
       ) views;
+      # Built and run on the units' system, as the units that take it.
       cargo = mkMetadataCargo pkgs {
-        skeleton = skel;
-        vendor = vendored;
+        skeleton = skeleton.mkSkeleton pkgs { inherit root wsDir; };
+        vendor = if unitVendor != null then unitVendor else mkVendor pkgs { inherit fetch entries; };
         inherit wsDir;
         inherit (toolchain) cargo rustc;
       };
@@ -617,6 +640,10 @@ let
       inherit pkgs nixFeatures;
       inherit (toolchain) rustc cargo;
       capabilities = toolchain.capabilities or { };
+      planning = {
+        pkgs = planningPkgs;
+        inherit (planningToolchain) rustc cargo;
+      };
     }).capabilities;
 
   # Check variants link nothing: no roots, no test runs.
@@ -676,12 +703,26 @@ let
 
   plans = lib.mapAttrs (
     kind: c:
-    mkPlan pkgs {
+    let
+      p = planningLib.forPlan {
+        inherit pkgs planningPkgs toolchain;
+        planning = planningToolchain;
+        rustcWrapper = if c.wrappers then rustcWrapper else null;
+        rustcWorkspaceWrapper = if c.wrappers then rustcWorkspaceWrapper else null;
+        variantOption = if variantOption != null then variantOption else "the variant";
+        extraPaths = lib.optional (rustcTargetArg.storePath != null) {
+          unit = rustcTargetArg.storePath;
+          planning = planningTargetArg.storePath;
+        };
+      };
+    in
+    mkPlan planningPkgs {
       dylibPath = buildDylibPath;
       vendor = vendored;
+      tools = planningTools;
+      inherit (p) host storePaths;
       inherit
         mode
-        tools
         kind
         features
         configs
@@ -693,12 +734,12 @@ let
         variantOption
         ;
       inherit (c) argv profile packages;
-      target = rustcTargetArg.arg;
+      target = planningTargetArg.arg;
       cargoConfig = cargoConfigFile;
-      rustcWrapper = if c.wrappers then rustcWrapper else null;
-      rustcWorkspaceWrapper = if c.wrappers then rustcWorkspaceWrapper else null;
+      rustcWrapper = p.rustcWrapper or null;
+      rustcWorkspaceWrapper = p.rustcWorkspaceWrapper or null;
       wrapperEnv = if c.wrappers && rustcWorkspaceWrapper != null then wrapperEnv else { };
-      inherit (toolchain) cargo rustc;
+      inherit (planningToolchain) cargo rustc;
       inherit capabilities;
       skeleton = skel;
       name = "${name}-plan";
@@ -735,6 +776,11 @@ let
 
   rustcTargetArg = targetTraitsLib.rustcTargetArg {
     inherit pkgs rustcTarget;
+    name = target;
+  };
+  planningTargetArg = targetTraitsLib.rustcTargetArg {
+    pkgs = planningPkgs;
+    inherit rustcTarget;
     name = target;
   };
 
@@ -865,13 +911,21 @@ let
         planProducts = if kind == "build" then planProducts else _: [ ];
       };
     in
-    if isDynamic then dynamic.instantiate (all // { inherit breakbulkDrv; }) else instantiate all;
+    if isDynamic then
+      dynamic.instantiate (
+        all
+        // {
+          breakbulkDrv = planningTools.breakbulk-drv or (dynamic.mkBreakbulkDrv planningPkgs);
+        }
+      )
+    else
+      instantiate all;
 
   inst =
     kind:
     instantiateWith kind {
-      breakbulkInstantiate = tools.breakbulk-instantiate;
-      inherit system;
+      breakbulkInstantiate = planningTools.breakbulk-instantiate;
+      inherit system planningSystem;
       plan = "${plans.${kind}}/plan.json";
       sources = {
         inherit (viewsFor kind) workspace workspaceTargets;
