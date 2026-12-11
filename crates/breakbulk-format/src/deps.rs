@@ -24,11 +24,11 @@
 //! [`Graph`] memoizes the per-unit transitive sets, so rendering every unit
 //! of a plan costs the total size of the sets once, not a search per unit.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-use crate::plan::{Arg, OutRef, Piece, Plan, Reference, Unit, UnitId};
+use crate::plan::{Arg, OutRef, Piece, Plan, Platform, Reference, Unit, UnitId};
 use crate::render::is_linking;
 use breakbulk_unit::spec::SpliceKind;
 
@@ -108,7 +108,14 @@ pub struct Graph<'p> {
     /// A unit with a manifest to the runs its manifest and the ones below
     /// it name.
     runs: RefCell<HashMap<UnitId, Rc<BTreeSet<UnitId>>>>,
+    /// The `--cfg` flags of the compiles for the target, by package,
+    /// crate and whether they are test units ([`Graph::host_copy_cfgs`]).
+    target_cfgs: OnceCell<HashMap<CopyKey<'p>, BTreeSet<String>>>,
 }
+
+/// A crate's copies, as [`Graph::host_copy_cfgs`] pairs them: package,
+/// crate name, test unit.
+type CopyKey<'p> = (&'p str, &'p str, bool);
 
 impl<'p> Graph<'p> {
     pub fn new(plan: &'p Plan) -> Self {
@@ -116,7 +123,36 @@ impl<'p> Graph<'p> {
             plan,
             below: RefCell::default(),
             runs: RefCell::default(),
+            target_cfgs: OnceCell::new(),
         }
+    }
+
+    /// For a compile for the build machine of a crate the plan also
+    /// compiles for the target: the `--cfg` flags of the target's copy
+    /// that this one lacks, but features. Under `--target`, which
+    /// breakbulk always passes, Cargo gives the project's rustflags to
+    /// target units only (Cargo `target_info.rs`, `extra_args`).
+    pub fn host_copy_cfgs(&self, id: &UnitId) -> Vec<String> {
+        let Some(unit) = self.compile(id).filter(|u| u.platform == Platform::Host) else {
+            return Vec::new();
+        };
+        let index = self.target_cfgs.get_or_init(|| {
+            let mut index: HashMap<CopyKey<'p>, BTreeSet<String>> = HashMap::new();
+            for u in self.plan.units.values() {
+                if u.is_compile() && u.platform == Platform::Target {
+                    index
+                        .entry((u.package.as_str(), u.krate().name.as_str(), u.test))
+                        .or_default()
+                        .extend(cfgs(&u.args));
+                }
+            }
+            index
+        });
+        let key = (unit.package.as_str(), unit.krate().name.as_str(), unit.test);
+        let Some(theirs) = index.get(&key) else {
+            return Vec::new();
+        };
+        theirs.difference(&cfgs(&unit.args)).cloned().collect()
     }
 
     fn compile(&self, id: &str) -> Option<&'p Unit> {
@@ -425,4 +461,27 @@ pub fn debug_units_below(plan: &Plan, id: &UnitId) -> BTreeSet<UnitId> {
 /// (#23).
 pub fn target_runs_below(plan: &Plan, id: &UnitId) -> BTreeSet<UnitId> {
     runs_of(plan, units_below(plan, id), crate::Platform::Target)
+}
+
+/// The `--cfg` values of `args` (`--cfg x` or `--cfg=x`), but features,
+/// in which a crate's two copies differ by Cargo's feature resolver.
+fn cfgs(args: &[Arg]) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut lits = args.iter().map(|a| match a {
+        Arg::Literal(s) => Some(s.as_str()),
+        _ => None,
+    });
+    while let Some(a) = lits.next() {
+        let value = match a {
+            Some("--cfg") => lits.next().flatten(),
+            Some(a) => a.strip_prefix("--cfg="),
+            None => None,
+        };
+        if let Some(v) = value
+            && !v.starts_with("feature=")
+        {
+            out.insert(v.to_owned());
+        }
+    }
+    out
 }

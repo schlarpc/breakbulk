@@ -518,3 +518,16 @@ fn bindgen_layout() {
         None
     );
 }
+
+// deno: the host copy of `deno_runtime` lacks the project's
+// `--cfg tokio_unstable`.
+#[test]
+fn host_copy_names_the_cfgs_it_lacks() {
+    let h = host_copy_hint("deno_runtime", &["tokio_unstable".into()]).unwrap();
+    assert!(
+        h.starts_with("this is the copy of `deno_runtime` for the build machine"),
+        "{h}"
+    );
+    assert!(h.contains("without `--cfg tokio_unstable`, which"), "{h}");
+    assert_eq!(host_copy_hint("deno_runtime", &[]), None);
+}

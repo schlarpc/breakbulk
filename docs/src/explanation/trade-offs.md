@@ -20,7 +20,8 @@ A project that you develop with plain `cargo build`, `cargo test` and
 - **A crate that is both a normal dependency and a build-dependency
   compiles twice**, once for each [side](configuration.md#host-and-target-sides).
   The host copy has no project rustflags, so it does not see a `--cfg`
-  that the project sets.
+  that the project sets. When it fails, a hint says it is the host copy
+  and names the `--cfg` flags it lacks.
 - **A clippy variant lints such a workspace member twice.** The host copy
   is linted without the project's `--cfg` flags. Code that only the cfg
   uses then gives warnings, such as an unused variable, and with

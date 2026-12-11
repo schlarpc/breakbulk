@@ -1732,3 +1732,27 @@ fn doctests_keep_only_their_closures_runs() {
     assert!(runs(&a).is_empty());
     assert!(a.dylib_path_from.is_empty());
 }
+
+// deno: `deno_runtime` is a normal and a build dependency; its copy for
+// the build machine lacks the project's `--cfg tokio_unstable`.
+#[test]
+fn host_copy_cfgs_of_a_crate_built_for_both() {
+    let mut p = example();
+    let cfg = |v: &str| [Arg::Literal("--cfg".into()), Arg::Literal(v.into())];
+    let target = compile(&mut p, "c-cfgif");
+    target.args.extend(cfg("tokio_unstable"));
+    target.args.extend(cfg("feature=\"std\""));
+    target.args.push(Arg::Literal("--cfg=other".into()));
+    let mut host = compile(&mut p, "c-cfgif").clone();
+    host.platform = Platform::Host;
+    host.args = cfg("feature=\"alloc\"").into();
+    p.units.insert("c-cfgif-host".into(), Unit::Compile(host));
+    let g = Graph::new(&p);
+    assert_eq!(
+        g.host_copy_cfgs(&"c-cfgif-host".into()),
+        ["other", "tokio_unstable"]
+    );
+    // The target's copy, and a host compile with no target copy.
+    assert!(g.host_copy_cfgs(&"c-cfgif".into()).is_empty());
+    assert!(g.host_copy_cfgs(&"c-ring-build".into()).is_empty());
+}
