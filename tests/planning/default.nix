@@ -156,7 +156,10 @@ let
         {
           nixpkgs.pkgs = units;
           boot.loader.grub.enable = false;
-          fileSystems."/".device = "/dev/null";
+          fileSystems."/" = {
+            device = "/dev/null";
+            fsType = "ext4";
+          };
           system.stateVersion = "25.11";
           environment.systemPackages = [ (repoFor units "same-triple" extra).workspaces.main.packages.app ];
         }
