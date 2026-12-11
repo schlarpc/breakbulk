@@ -30,7 +30,7 @@ jobs:
           nix build --print-build-logs .#docs-site
           # `result` is a symlink into the store; upload a plain copy.
           cp -rL result site
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
@@ -42,4 +42,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
