@@ -181,7 +181,7 @@ in
       differing = lib.filter (p: plain p.unit != plain p.planning) pairs;
       hostPairs =
         lib.optionals
-          (lib.any (n: toolchain.${n} != host.${n}) [
+          (lib.any (n: toolchain.${n} or null != host.${n} or null) [
             "rustc"
             "cargo"
             "clippy"
