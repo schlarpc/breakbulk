@@ -1280,6 +1280,8 @@ let
           pkgs = planningPkgs;
           tools = planningTools;
           toolchain = unitToolchain tc.planning;
+          inherit (tc.planning) paths;
+          pathsOption = "workspaces.${wsName}.toolchain.planning.paths (or targets.${triple}.toolchain.planning.paths)";
         };
         path = ws.path;
         toolchain = unitToolchain tc // {

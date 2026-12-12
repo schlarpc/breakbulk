@@ -11,6 +11,7 @@
 #
 #   planning.elsewhere { pkgs; planningPkgs; }      planning runs on another system
 #   planning.toolchainDefault { … name; }           `toolchain.planning.<name>`'s default
+#   planning.checkPaths { … option; } paths         `toolchain.planning.paths`, checked
 #   planning.forPlan { … }                          what mkPlan gets: host, store
 #                                                   paths (the host units' too),
 #                                                   wrappers for the planning machine
@@ -105,6 +106,43 @@ in
 {
   inherit elsewhere systemOf storePaths;
 
+  # `toolchain.planning.paths` as given, each pair checked when planning
+  # runs on another system: one package's two builds (one name but for
+  # the host triple in it), each for its system where it is a derivation.
+  checkPaths =
+    {
+      pkgs,
+      planningPkgs,
+      option,
+    }:
+    paths:
+    let
+      asUnits =
+        builtins.replaceStrings
+          [ (targetTraits.nativeTriple planningPkgs) ]
+          [
+            (targetTraits.nativeTriple pkgs)
+          ];
+      shown = p: util.devirtualizeAndDiscard "${p}";
+      fix = "give each pair one package built for each system, `{ unit = pkgs.<name>; planning = planningPkgs.<name>; }`";
+      builtFor = p: want: !(p ? system) || p.system == "builtin" || p.system == want;
+      check =
+        pair:
+        let
+          u = pair.unit;
+          p = pair.planning;
+        in
+        if nameOf u != asUnits (nameOf p) then
+          throw "breakbulk: ${option}: the pair `{ unit = ${shown u}; planning = ${shown p}; }` is two packages, ${nameOf u} and ${nameOf p}; ${fix}"
+        else if !(builtFor u (systemOf pkgs)) then
+          throw "breakbulk: ${option}: the unit path ${shown u} is built for ${u.system}, the units on ${systemOf pkgs}; ${fix}"
+        else if !(builtFor p (systemOf planningPkgs)) then
+          throw "breakbulk: ${option}: the planning path ${shown p} is built for ${p.system}, planning (`planning.pkgs`) on ${systemOf planningPkgs}; ${fix}"
+        else
+          pair;
+    in
+    if elsewhere { inherit pkgs planningPkgs; } then map check paths else paths;
+
   # `workspaces.<ws>.toolchain.planning.<name>`'s default: the workspace's
   # own when planning runs on its system; on another, nixpkgs' build of it
   # in the planning package set when the workspace's is nixpkgs'; for
@@ -154,6 +192,10 @@ in
       # Further store paths planning reads, `{ unit; planning; }`: one
       # derivation's builds for each system (a custom target's spec).
       extraPaths ? [ ],
+      # `toolchain.planning.paths` (checked by `checkPaths`), read only
+      # on another system, and the option the errors name.
+      paths ? [ ],
+      pathsOption ? "toolchain.planning.paths",
     }:
     let
       away = elsewhere { inherit pkgs planningPkgs; };
@@ -176,9 +218,28 @@ in
             extra
             ;
         }
-        ++ extraPaths;
+        ++ extraPaths
+        ++ lib.optionals away (
+          map (p: {
+            unit = "${p.unit}";
+            planning = "${p.planning}";
+          }) paths
+        );
       plain = s: util.devirtualizeAndDiscard s;
-      differing = lib.filter (p: plain p.unit != plain p.planning) pairs;
+      differing =
+        let
+          ps = lib.filter (p: plain p.unit != plain p.planning) pairs;
+          twice = lib.filterAttrs (_: ds: lib.length (lib.unique (map (p: plain p.planning) ds)) > 1) (
+            lib.groupBy (p: plain p.unit) ps
+          );
+          u = lib.head (lib.attrNames twice);
+        in
+        if twice != { } then
+          throw "breakbulk: ${pathsOption}: ${u} has two planning builds, ${
+            lib.concatMapStringsSep " and " (p: plain p.planning) twice.${u}
+          } (the toolchain's own pairs count too: `toolchain.planning`); give one"
+        else
+          ps;
       hostPairs =
         lib.optionals
           (lib.any (n: toolchain.${n} or null != host.${n} or null) [
@@ -189,7 +250,8 @@ in
           (
             # Not the wrappers (clippy-driver): Cargo hashes the workspace
             # wrapper's path into members' `-C metadata`, so a host unit
-            # keeps the one it was planned with.
+            # keeps the one it was planned with. Nor `paths`: one build of
+            # them serves host and target units alike.
             lib.filter (p: plain p.unit != plain p.planning) (storePaths {
               inherit
                 pkgs
@@ -215,7 +277,7 @@ in
         if differing == [ ] then
           w
         else if away && foreign != [ ] then
-          throw "breakbulk: ${variantOption}.${option} names ${lib.head foreign}, built for ${systemOf pkgs}; planning runs on ${systemOf planningPkgs} (`planning.pkgs`) and runs the variant's wrappers, so a wrapper must be a program of the workspace's toolchain (`toolchain.clippy`, whose build for ${systemOf planningPkgs} is `toolchain.planning.clippy`)"
+          throw "breakbulk: ${variantOption}.${option} names ${lib.head foreign}, built for ${systemOf pkgs}; planning runs on ${systemOf planningPkgs} (`planning.pkgs`) and runs the variant's wrappers, so each store path a wrapper names needs its build for ${systemOf planningPkgs}: add `{ unit = <the package>; planning = <its build for ${systemOf planningPkgs}>; }` to ${pathsOption} (the toolchain's clippy-driver has its own, `toolchain.planning.clippy`)"
         else
           mapped;
     in

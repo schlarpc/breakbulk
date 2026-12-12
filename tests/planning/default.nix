@@ -10,10 +10,14 @@
 #                       derivations; the toolchain check is in repo.checks
 #                       then, and only then
 #   planning-default    `planning.pkgs = pkgs` gives the same plans, units
-#                       and products as leaving it unset
+#                       and products as leaving it unset, whatever
+#                       `toolchain.planning.paths` holds
 #   planning-errors     the evaluation errors: a toolchain breakbulk cannot
 #                       find for the planning system, a wrapper built for
-#                       the units' system, another pointer width
+#                       the units' system without its planning build in
+#                       `toolchain.planning.paths`, a pair there of two
+#                       packages, for the wrong system or contradicting
+#                       another, another pointer width
 #   planning-toolchain-check
 #                       `<ws>/planning-toolchain` passes for a planning
 #                       toolchain of the workspace's release and fails,
@@ -72,43 +76,74 @@ let
       ]
       ++ extra;
     };
-  # The repositories compared: a fixture, and the toolchain of a package
-  # set (`{ }`: nixpkgs').
-  cases = {
-    same-triple = {
-      fixture = "same-triple";
-      toolchain = _: { };
-    };
-    walking-skeleton = {
-      fixture = "walking-skeleton";
-      toolchain = _: { };
-    };
-    # A rust-overlay toolchain, whose components name their host triple,
-    # given for the planning system; clippy-driver is in its rustc.
-    rust-overlay = {
-      fixture = "same-triple";
-      toolchain =
-        p:
-        let
-          tc = p.rust-bin.stable."1.95.0".minimal.override { extensions = [ "clippy" ]; };
-        in
+  # A rustc workspace wrapper that is not the toolchain's, built per
+  # system.
+  wrapperOf = p: p.writeShellScriptBin "bb-wrapper" ''exec "$@"'';
+
+  # The repositories compared: a fixture, the toolchain of a package set
+  # (`{ }`: nixpkgs'), and further modules and the packages
+  # `toolchain.planning.paths` pairs, both of a package set.
+  cases =
+    lib.mapAttrs
+      (
+        _: c:
         {
-          rustc = tc;
-          cargo = tc;
+          modules = _: [ ];
+          paths = _: [ ];
+        }
+        // c
+      )
+      {
+        same-triple = {
+          fixture = "same-triple";
+          toolchain = _: { };
         };
-    };
-  };
+        walking-skeleton = {
+          fixture = "walking-skeleton";
+          toolchain = _: { };
+        };
+        # The default variant's workspace wrapper is a package of the units'
+        # set, given for the planning system in `toolchain.planning.paths`.
+        wrapper = {
+          fixture = "same-triple";
+          toolchain = _: { };
+          modules = p: [
+            { workspaces.main.variants.default.rustcWorkspaceWrapper = "${wrapperOf p}/bin/bb-wrapper"; }
+          ];
+          paths = p: [ (wrapperOf p) ];
+        };
+        # A rust-overlay toolchain, whose components name their host triple,
+        # given for the planning system; clippy-driver is in its rustc.
+        rust-overlay = {
+          fixture = "same-triple";
+          toolchain =
+            p:
+            let
+              tc = p.rust-bin.stable."1.95.0".minimal.override { extensions = [ "clippy" ]; };
+            in
+            {
+              rustc = tc;
+              cargo = tc;
+            };
+        };
+      };
   repoOf =
     name: extra:
     repoFor units cases.${name}.fixture (
-      [ { workspaces.main.toolchain = cases.${name}.toolchain units; } ] ++ extra
+      [ { workspaces.main.toolchain = cases.${name}.toolchain units; } ]
+      ++ cases.${name}.modules units
+      ++ extra
     );
   planned =
     name:
     repoOf name [
       {
         planning.pkgs = pkgs;
-        workspaces.main.toolchain.planning = cases.${name}.toolchain pkgs;
+        workspaces.main.toolchain.planning = cases.${name}.toolchain pkgs // {
+          paths = lib.zipListsWith (unit: planning: { inherit unit planning; }) (cases.${name}.paths units) (
+            cases.${name}.paths pkgs
+          );
+        };
       }
     ];
   fixtureNames = lib.attrNames cases;
@@ -229,6 +264,12 @@ let
           "planning-elsewhere: ${fixture}: the plans name the planning toolchain: ${toString (lib.intersectLists named planningToolchain)}";
         assert lib.assertMsg (lib.elem (lib.head unitToolchain) named)
           "planning-elsewhere: ${fixture}: the plans do not name the units' rustc";
+        assert lib.assertMsg
+          (
+            lib.all (p: lib.elem (plain p) named) (cases.${fixture}.paths units)
+            && lib.intersectLists named (map plain (cases.${fixture}.paths pkgs)) == [ ]
+          )
+          "planning-elsewhere: ${fixture}: the plans do not name the units' paths, or name the planning ones";
         # Every build script runs on the units' host; a host package's is
         # also built for it (same-triple's hostdep).
         assert lib.assertMsg (
@@ -260,12 +301,36 @@ let
           toolchain = {
             workspaces.main.toolchain = cases.${fixture}.toolchain pkgs;
           };
-          unset = summary (repoFor pkgs cases.${fixture}.fixture [ toolchain ]);
+          modules = [ toolchain ] ++ cases.${fixture}.modules pkgs;
+          unset = summary (repoFor pkgs cases.${fixture}.fixture modules);
+          # Paths are not read on the units' system, not even checked:
+          # these pairs would be errors on another.
           explicit = summary (
-            repoFor pkgs cases.${fixture}.fixture [
-              toolchain
-              { planning.pkgs = pkgs; }
-            ]
+            repoFor pkgs cases.${fixture}.fixture (
+              modules
+              ++ [
+                {
+                  planning.pkgs = pkgs;
+                  workspaces.main.toolchain.planning.paths =
+                    map (unit: {
+                      inherit unit;
+                      planning = pkgs.cowsay;
+                    }) (cases.${fixture}.paths pkgs)
+                    ++ [
+                      {
+                        unit = pkgs.hello;
+                        planning = pkgs.cowsay;
+                      }
+                    ];
+                  targets.${tripleOf pkgs}.toolchain.planning.paths = [
+                    {
+                      unit = pkgs.cowsay;
+                      planning = pkgs.hello;
+                    }
+                  ];
+                }
+              ]
+            )
           );
         in
         assert lib.assertMsg (
@@ -352,6 +417,30 @@ let
         wrapper = expr ''
           plan (repoWith [ { workspaces.default.variants.default.rustcWorkspaceWrapper = "''${units.hello}/bin/hello"; } ])
         '';
+        paired = expr ''
+          plan (repoWith [ {
+            workspaces.default.variants.default.rustcWorkspaceWrapper = "''${units.hello}/bin/hello";
+            workspaces.default.toolchain.planning.paths = [ { unit = units.hello; planning = pkgs.hello; } ];
+          } ])
+        '';
+        pairedTarget = expr ''
+          plan (repoWith [ {
+            workspaces.default.variants.default.rustcWorkspaceWrapper = "''${units.hello}/bin/hello";
+            targets.${unitTriple}.toolchain.planning.paths = [ { unit = units.hello; planning = pkgs.hello; } ];
+          } ])
+        '';
+        twoPackages = expr ''
+          plan (repoWith [ { workspaces.default.toolchain.planning.paths = [ { unit = units.hello; planning = pkgs.cowsay; } ]; } ])
+        '';
+        wrongSystem = expr ''
+          plan (repoWith [ { targets.${unitTriple}.toolchain.planning.paths = [ { unit = units.hello; planning = units.hello; } ]; } ])
+        '';
+        twice = expr ''
+          plan (repoWith [ {
+            workspaces.default.toolchain.planning.paths = [ { unit = units.hello; planning = pkgs.hello; } ];
+            targets.${unitTriple}.toolchain.planning.paths = [ { unit = units.hello; planning = pkgs.hello.overrideAttrs { doCheck = false; }; } ];
+          } ])
+        '';
         width = expr ''
           (bb.mkRepository {
             pkgs = import ${pkgs.path} { system = "i686-linux"; };
@@ -363,7 +452,10 @@ let
       want = {
         toolchain = "error: breakbulk: workspaces.default.toolchain.planning.rustc is not set: planning runs on ${planningSystem} (`planning.pkgs`), the units on ${unitSystem}";
         # The nested evaluation has its own store directory.
-        wrapper = "-${units.hello.name}, built for ${unitSystem}; planning runs on ${planningSystem} (`planning.pkgs`) and runs the variant's wrappers";
+        wrapper = "-${units.hello.name}, built for ${unitSystem}; planning runs on ${planningSystem} (`planning.pkgs`) and runs the variant's wrappers, so each store path a wrapper names needs its build for ${planningSystem}: add `{ unit = <the package>; planning = <its build for ${planningSystem}>; }` to workspaces.default.toolchain.planning.paths (or targets.${unitTriple}.toolchain.planning.paths)";
+        twoPackages = "error: breakbulk: workspaces.default.toolchain.planning.paths: the pair `{ unit = ";
+        wrongSystem = "error: breakbulk: targets.${unitTriple}.toolchain.planning.paths: the planning path ";
+        twice = "-${units.hello.name} has two planning builds, ";
         width = "planning runs on another system only of the same operating system and pointer width";
       };
     in
@@ -379,7 +471,9 @@ let
         export NIX_CONF_DIR=$TMPDIR/etc NIX_STATE_DIR=$TMPDIR/var/nix NIX_STORE_DIR=$TMPDIR/store
         export NIX_LOCALSTATE_DIR=$TMPDIR/var NIX_LOG_DIR=$TMPDIR/var/log/nix
         nix-store --init
-        [ "$(nix-instantiate --read-write-mode --eval $okPath)" = '"evaluated"' ]
+        for ok in $okPath $pairedPath $pairedTargetPath; do
+          [ "$(nix-instantiate --read-write-mode --eval $ok)" = '"evaluated"' ]
+        done
         ${lib.concatStrings (
           lib.mapAttrsToList (n: msg: ''
             if nix-instantiate --read-write-mode --eval ${"$"}${n}Path 2> err; then

@@ -122,8 +122,12 @@ let
           rustc
           cargo
           clippy
-          planning
           ;
+        # The target's own paths add to the workspace's: a pair is a fact
+        # about a package, whatever toolchain runs it.
+        planning = target.planning // {
+          paths = lib.unique (workspace.planning.paths ++ target.planning.paths);
+        };
         facts =
           (toolchainFacts.resolve {
             inherit pkgs planningPkgs;
@@ -164,7 +168,7 @@ let
         given
         // {
           inherit (units) rustc clippy;
-          planning = target.planning // {
+          planning = given.planning // {
             inherit (planning) rustc clippy;
           };
         }

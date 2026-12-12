@@ -45,10 +45,12 @@
 #   packageOverrides."<name>@<version>" = { host = { env; envCapture; };
 #     target = { ... }; }      as breakbulk.instantiate takes them
 #   targetEnv = { };           the target spec's env (target units only)
-#   planning = { pkgs; tools; toolchain = { rustc; cargo; clippy; }; }
-#                              where the planning derivations run (the
+#   planning = { pkgs; tools; toolchain = { rustc; cargo; clippy; };
+#     paths; pathsOption; }    where the planning derivations run (the
 #                              repository's `planning.pkgs`, lib/planning.nix);
-#                              each defaults to the units' own
+#                              each defaults to the units' own; `paths`,
+#                              further store paths with their planning builds
+#                              (`toolchain.planning.paths`)
 # Path packages outside the workspace root (in the skeleton's closure) get
 # source views too, keyed by their directory like members.
 #   ws.testRuns.<pkg>.<binary> test-run derivations (lib/test-runs.nix)
@@ -690,6 +692,8 @@ let
         rustcWrapper = if c.wrappers then rustcWrapper else null;
         rustcWorkspaceWrapper = if c.wrappers then rustcWorkspaceWrapper else null;
         variantOption = if variantOption != null then variantOption else "the variant";
+        paths = planning.paths or [ ];
+        pathsOption = planning.pathsOption or "toolchain.planning.paths";
         extraPaths = lib.optional (rustcTargetArg.storePath != null) {
           unit = rustcTargetArg.storePath;
           planning = planningTargetArg.storePath;
