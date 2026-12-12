@@ -561,6 +561,9 @@ rec {
           # The unit derivations, under the name dynamic-derivation mode
           # gives them (explainSharing).
           ifdUnits = own;
+          # A member's: each unit's key in `units` to its key in the plan;
+          # null for an instantiation of one variant.
+          unitKeys = if m.id == "" then null else json.members.${m.id};
           # Test plans: each doctest derivation the wrappers link, by
           # package (their attributes, for tests that run one by hand).
           doctestDrvs = lib.mapAttrs' (k: d: lib.nameValuePair (lib.removePrefix "doctest:" k) d) (

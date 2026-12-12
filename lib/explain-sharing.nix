@@ -17,6 +17,10 @@
 # reason. Unit keys (`-C metadata`) are never compared: they leave out
 # rustflags (spike A, S13). `.text` is a readable report.
 #
+# A plan derivation several variants share (`sharePlans`) is one of
+# theirs, as `a` or `b`; a path or `{ workspace; target; variant; kind; }`
+# says whose. A variant's plan is its own units only.
+#
 # In dynamic-derivation mode it reads the unit derivations through IFD
 # mode (importing units.json, which builds breakbulk-instantiate and the
 # plans): they are the same derivations the outer derivation writes,
@@ -91,14 +95,20 @@ let
     else
       fromParts h;
 
+  # A plan several variants share as the variant's own: its units, by the
+  # keys its own commands give them (`unitKeys`).
   readPlanOf =
     r:
-    builtins.fromJSON (
-      discard (
-        featureGates.readOutput explainFeatures "explainSharing (plan.json)"
-          "${r.inst.plans.${r.kind}}/plan.json"
-      )
-    );
+    let
+      plan = builtins.fromJSON (
+        discard (
+          featureGates.readOutput explainFeatures "explainSharing (plan.json)"
+            "${r.inst.plans.${r.kind}}/plan.json"
+        )
+      );
+      keys = r.inst.unitKeys.${r.kind} or null;
+    in
+    if keys == null then plan else plan // { units = lib.mapAttrs (_: k: plan.units.${k}) keys; };
 
   pkgNameOf =
     id:

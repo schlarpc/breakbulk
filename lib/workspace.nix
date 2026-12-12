@@ -1290,6 +1290,9 @@ in
   # dynamic-derivation mode they import units.json: lib/dynamic.nix
   # `ifdUnits`).
   ifdUnits = ofEach "ifdUnits";
+  # The plan key of each unit of `ifdUnits`, by plan kind: null for a plan
+  # of the variant's own, whose keys are the plan's.
+  unitKeys = ofEach "unitKeys";
   # A derivation per plan kind that builds every unit (in
   # dynamic-derivation mode ws.units is not known at evaluation time).
   allUnits = ofEach "allUnits";

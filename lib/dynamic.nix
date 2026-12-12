@@ -266,6 +266,7 @@ let
           # embedded product. Only explainSharing uses them; reading them
           # imports units.json.
           ifdUnits = (if members == null then base else base.members.${m.id}).units;
+          unitKeys = if members == null then null else base.members.${m.id}.unitKeys;
         };
     in
     lib.optionalAttrs (members == null) (memberOut (lib.head base.memberList))
