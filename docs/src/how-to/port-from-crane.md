@@ -80,8 +80,8 @@ does, as `-p` does. Two `buildPackage` calls for one package with
 different `--features` are still two variants, one per feature set.
 Such variants share their plans: when two variants differ only in
 `packages` and features, each plan of theirs is one derivation with a
-Cargo command per variant, which evaluates as fast as one variant's,
-and every product is the same derivation as from a plan of its own
+Cargo command per variant, one `units.json` and one prediction, and
+every product is the same derivation as from a plan of its own
 ([Shared plans](../explanation/internals/planner.md#shared-plans)).
 
 ## A repository with several workspaces
