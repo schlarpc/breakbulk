@@ -55,14 +55,15 @@ let
       version,
     }:
     let
-      dir = "${pkgs.path}/pkgs/by-name/ap/apple-sdk";
-      pinned = builtins.fromJSON (builtins.readFile "${dir}/metadata/versions.json");
+      # Not `"${pkgs.path}/…"`, which copies all of nixpkgs to the store.
+      dir = pkgs.path + "/pkgs/by-name/ap/apple-sdk";
+      pinned = builtins.fromJSON (builtins.readFile (dir + "/metadata/versions.json"));
       major = lib.versions.major version;
       info =
         pinned.${major} or (throw "breakbulk.appleSdk: nixpkgs pins no macOS SDK ${major}; it pins ${
           lib.concatMapStringsSep ", " (m: pinned.${m}.version) (lib.attrNames pinned)
         }");
-      fetchSdk = pkgs.callPackage "${dir}/common/fetch-sdk.nix" { };
+      fetchSdk = pkgs.callPackage (dir + "/common/fetch-sdk.nix") { };
     in
     if info.version != version then
       throw "breakbulk.appleSdk: nixpkgs pins macOS SDK ${info.version}, not ${version}"

@@ -78,7 +78,8 @@ let
       version,
     }:
     let
-      repo = lib.importJSON "${pkgs.path}/pkgs/development/mobile/androidenv/repo.json";
+      # Not `"${pkgs.path}/…"`, which copies all of nixpkgs to the store.
+      repo = lib.importJSON (pkgs.path + "/pkgs/development/mobile/androidenv/repo.json");
       pinned = repo.packages.ndk;
       info =
         pinned.${version}
