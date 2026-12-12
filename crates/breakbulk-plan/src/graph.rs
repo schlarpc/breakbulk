@@ -576,10 +576,10 @@ impl<'a> Builder<'a> {
     /// and no compile links it (its required features are off, or the plan
     /// only checks).
     fn bin_not_linked(&self, owner: &str, bin: &str) -> bool {
-        let listed =
-            self.metadata.packages.iter().any(|p| {
-                p.id == owner && p.targets.iter().any(|t| t.name == bin && t.has_kind("bin"))
-            });
+        let listed = self
+            .metadata
+            .package(owner)
+            .is_ok_and(|p| p.targets.iter().any(|t| t.name == bin && t.has_kind("bin")));
         listed
             && !self.compiles.iter().any(|c| {
                 c.uplifts
@@ -794,9 +794,8 @@ impl<'a> Builder<'a> {
             if k == "OUT_DIR"
                 && self
                     .metadata
-                    .packages
-                    .iter()
-                    .any(|p| p.id == owner && p.links.is_some())
+                    .package(owner)
+                    .is_ok_and(|p| p.links.is_some())
                 && self.rw.in_scratch(&v)
                 && self.rw.text(&v, Some(owner)).is_err()
             {
@@ -1478,15 +1477,9 @@ impl<'a> Builder<'a> {
         let local = |p: &Package| p.is_path() && (p.dir() == skeleton || under(p.dir()).is_some());
         let used = breakbulk_format::used_package_edges(units, units.values());
         let ids: BTreeSet<&str> = units.values().map(|u| u.package.as_str()).collect();
-        let nodes = self
-            .metadata
-            .resolve
-            .as_ref()
-            .map(|r| &r.nodes[..])
-            .unwrap_or(&[]);
         let mut out = BTreeMap::new();
         for id in &ids {
-            let Some(p) = self.metadata.packages.iter().find(|p| p.id == *id) else {
+            let Ok(p) = self.metadata.package(id) else {
                 bail!("package {id} has units but is not in `cargo metadata`");
             };
             let is_local = local(p);
@@ -1502,17 +1495,13 @@ impl<'a> Builder<'a> {
                 .collect();
             targets.sort();
             let mut dependencies: Vec<PathDependency> = if is_local {
-                nodes
-                    .iter()
-                    .filter(|n| n.id == *id)
+                self.metadata
+                    .node(id)
+                    .into_iter()
                     .flat_map(|n| &n.deps)
                     .filter(|d| {
                         used.contains(&(*id, d.pkg.as_str()))
-                            && self
-                                .metadata
-                                .packages
-                                .iter()
-                                .any(|q| q.id == d.pkg && local(q))
+                            && self.metadata.package(&d.pkg).is_ok_and(local)
                     })
                     .map(|d| {
                         let mut kinds: Vec<DepKind> = d

@@ -1,7 +1,9 @@
 //! The records `breakbulk-shim` writes (`breakbulk_trace::record`), and
 //! the `cargo metadata` JSON.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde::Deserialize;
 
@@ -45,6 +47,25 @@ pub struct Metadata {
     /// Null with `--no-deps`.
     #[serde(default)]
     pub resolve: Option<Resolve>,
+    /// Lookups by id and directory, made on first use: every record and
+    /// unit looks its package up, and a scan per lookup grows with the
+    /// workspace squared.
+    #[serde(skip)]
+    index: OnceLock<PackageIndex>,
+}
+
+#[derive(Clone, Debug)]
+struct PackageIndex {
+    /// Each id's first package.
+    by_id: HashMap<String, usize>,
+    /// Each directory's first package.
+    by_dir: HashMap<String, usize>,
+    /// Each package's directory resolved through symlinks, when it exists.
+    canonical: Vec<Option<PathBuf>>,
+    /// Each resolved directory's first package.
+    by_canonical: HashMap<PathBuf, usize>,
+    /// Each resolve node's index by id.
+    nodes: HashMap<String, usize>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -130,23 +151,74 @@ impl Metadata {
         serde_json::from_str(&text).map_err(|e| Error(format!("{}: {e}", path.display())))
     }
 
+    fn index(&self) -> &PackageIndex {
+        self.index.get_or_init(|| {
+            fn first<K: std::hash::Hash + Eq>(
+                keys: impl Iterator<Item = (usize, K)>,
+            ) -> HashMap<K, usize> {
+                let mut m = HashMap::new();
+                for (i, k) in keys {
+                    m.entry(k).or_insert(i);
+                }
+                m
+            }
+            let canonical: Vec<Option<PathBuf>> = self
+                .packages
+                .iter()
+                .map(|p| std::fs::canonicalize(p.dir()).ok())
+                .collect();
+            let nodes = self.resolve.as_ref().map_or(&[][..], |r| &r.nodes[..]);
+            PackageIndex {
+                by_id: first(self.packages.iter().map(|p| p.id.clone()).enumerate()),
+                by_dir: first(self.packages.iter().map(|p| p.dir().to_owned()).enumerate()),
+                by_canonical: first(
+                    canonical
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, c)| Some((i, c.clone()?))),
+                ),
+                nodes: first(nodes.iter().map(|n| n.id.clone()).enumerate()),
+                canonical,
+            }
+        })
+    }
+
     pub fn package(&self, id: &str) -> Result<&Package, Error> {
-        match self.packages.iter().find(|p| p.id == id) {
-            Some(p) => Ok(p),
+        match self.index().by_id.get(id) {
+            Some(&i) => Ok(&self.packages[i]),
             None => bail!("package {id} is not in `cargo metadata`"),
         }
     }
 
-    /// The package whose directory is `dir` (a `CARGO_MANIFEST_DIR`).
+    /// The `i`th package's directory resolved through symlinks, if it
+    /// exists.
+    pub fn canonical_dir(&self, i: usize) -> Option<&Path> {
+        self.index().canonical[i].as_deref()
+    }
+
+    /// The resolve node of the package `id`.
+    pub fn node(&self, id: &str) -> Option<&ResolveNode> {
+        let i = *self.index().nodes.get(id)?;
+        self.resolve.as_ref().map(|r| &r.nodes[i])
+    }
+
+    /// The package whose directory is `dir` (a `CARGO_MANIFEST_DIR`), or
+    /// whose directory resolves to the same one through symlinks.
     pub fn package_at(&self, dir: &str) -> Result<&Package, Error> {
         let dir = dir.trim_end_matches('/');
-        let canon = std::fs::canonicalize(dir).ok();
-        match self.packages.iter().find(|p| {
-            p.dir() == dir
-                || canon.is_some()
-                    && std::fs::canonicalize(p.dir()).ok().as_deref() == canon.as_deref()
-        }) {
-            Some(p) => Ok(p),
+        let index = self.index();
+        let canon = std::fs::canonicalize(dir)
+            .ok()
+            .and_then(|c| index.by_canonical.get(&c).copied());
+        match index
+            .by_dir
+            .get(dir)
+            .copied()
+            .into_iter()
+            .chain(canon)
+            .min()
+        {
+            Some(i) => Ok(&self.packages[i]),
             None => bail!("no package in `cargo metadata` has the directory {dir}"),
         }
     }

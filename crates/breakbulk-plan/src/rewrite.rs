@@ -145,14 +145,14 @@ impl Rewriter {
             target: target.clone(),
             ..Default::default()
         };
-        for p in &metadata.packages {
+        for (i, p) in metadata.packages.iter().enumerate() {
             let dir = p.dir().to_owned();
             if p.is_path() {
                 if under(&dir, &r.skeleton).is_some() {
                     r.viewed.insert(p.id.clone());
                 }
             } else {
-                if let Ok(c) = std::fs::canonicalize(&dir) {
+                if let Some(c) = metadata.canonical_dir(i) {
                     let c = c.to_string_lossy().into_owned();
                     if c != dir {
                         r.crate_dirs.push((c, p.id.clone()));
