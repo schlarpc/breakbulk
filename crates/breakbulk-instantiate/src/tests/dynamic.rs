@@ -549,7 +549,9 @@ fn path_graph_leaves_out_build_std_packages() {
         plan.packages
             .insert(id.into(), breakbulk_format::PackageFacts::default());
     }
-    let names: Vec<String> = crate::test_spec::path_packages(&plan).into_keys().collect();
+    let names: Vec<String> = crate::test_spec::path_packages(&plan, 0)
+        .into_keys()
+        .collect();
     assert_eq!(names, ["smokeapp", "smokelib"], "{app}");
 }
 

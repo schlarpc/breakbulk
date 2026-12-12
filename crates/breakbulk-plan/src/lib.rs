@@ -7,6 +7,7 @@
 //! - [`graph`] turns records into units: identity, edges, sentinels, env.
 //! - [`rewrite`] turns recorded paths into references.
 //! - [`sentinel`] parses sentinel shapes.
+//! - [`merge`] makes one plan of several Cargo commands' plans.
 //! - [`describe`] names units in errors.
 //! - [`target_spec`] reads what the plan takes from rustc's target spec.
 //! - [`spec`] passes the toolchain spec's rustflags and linkers to Cargo,
@@ -18,6 +19,7 @@ pub mod build_std;
 pub mod describe;
 pub mod golden;
 pub mod graph;
+pub mod merge;
 pub mod records;
 pub mod rewrite;
 pub mod sentinel;
@@ -154,12 +156,33 @@ pub fn plan_with_cargo_env(opts: &trace::Options) -> Result<(Plan, spec::CargoEn
         }
     })?;
     let opts = &traced;
-    if !graph::trace_trims_paths(&t.records) {
+    if !t
+        .invocations
+        .iter()
+        .all(|i| graph::trace_trims_paths(&i.records))
+    {
         trace::check_location(opts, &t.metadata)?;
     }
-    let ctx = t.context(opts)?;
-    let b = graph::Builder::new(&ctx, &t.metadata, &t.records)?;
-    let mut plan = b.plan()?;
+    let several = t.invocations.len() > 1;
+    let mut plans = Vec::new();
+    let mut ctx = None;
+    for (traced, inv) in t.invocations.iter().zip(&opts.invocations) {
+        let c = t.context(opts, &traced.target_dir)?;
+        let plan = graph::Builder::new(&c, &t.metadata, &traced.records)
+            .and_then(|b| b.plan())
+            .map_err(|e| {
+                if several {
+                    Error(format!("`{}`: {e}", inv.args().join(" ")))
+                } else {
+                    e
+                }
+            })?;
+        plans.push(plan);
+        ctx.get_or_insert(c);
+    }
+    let ctx = ctx.expect("a trace has an invocation");
+    let args: Vec<Vec<String>> = opts.invocations.iter().map(|i| i.args()).collect();
+    let mut plan = merge::merge(plans, &args)?;
     if let Some(p) = &prepared {
         p.apply(&mut plan)?;
     }

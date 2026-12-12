@@ -75,6 +75,24 @@ pub struct Plan {
     pub units: BTreeMap<UnitId, Unit>,
     /// The plan's products: a set, serialized as a sorted array.
     pub roots: BTreeSet<Root>,
+    /// The Cargo commands the plan traced, when it traced several
+    /// (`breakbulk-plan --invocation`), in the order given. Empty: one
+    /// command, which traced every unit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub invocations: Vec<Invocation>,
+}
+
+/// One of several Cargo commands a plan traced ([`Plan::invocations`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Invocation {
+    /// Its selection and feature arguments, as Cargo got them: `-p <pkg>`
+    /// for each package or `--workspace`, then `--features`,
+    /// `--all-features`, `--no-default-features`.
+    pub args: Vec<String>,
+    /// Every unit it traced, by its key in the plan. Units that two
+    /// commands traced alike are one unit, in both lists.
+    pub units: BTreeSet<UnitId>,
 }
 
 /// The planned target, as the planning toolchain describes it.
@@ -866,6 +884,14 @@ pub struct Root {
     pub kind: RootKind,
     pub unit: UnitId,
     pub test: bool,
+    /// The command that built it, an index into [`Plan::invocations`]:
+    /// what its test run reads of the plan is that command's.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub invocation: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

@@ -7,7 +7,7 @@
 //!   --kind build|test|bench|doc [--mode build|check] --cargo-arg A… \
 //!   [--rustc-wrapper PATH] [--rustc-workspace-wrapper PATH] [--wrapper-env K=V]… \
 //!   [--variant-option NAME] --target TRIPLE --profile P [--features F]… \
-//!   [--all-features] [--no-default-features] [-p PKG]… \
+//!   [--all-features] [--no-default-features] [-p PKG]… [--invocation JSON]… \
 //!   [--config FILE-OR-VALUE]… [--cargo-config FILE] [--spec FILE] --capabilities FILE \
 //!   [--crates-io-source NAME --crates-io-directory DIR] \
 //!   [--trim-paths auto|on|off] [--host TRIPLE] [--store-path PLANNING=UNIT]… \
@@ -50,6 +50,13 @@
 //! plan commands (`lib/cargo-commands.nix`); `--kind` and `--mode` label
 //! the plan and decide which units are its roots.
 //!
+//! `--invocation` is one Cargo command of the plan, `{"packages": [...],
+//! "features": [...], "allFeatures": bool, "noDefaultFeatures": bool}`
+//! (each field optional; no packages: `--workspace`). The planner traces
+//! each in parallel and merges their units into one plan
+//! ([`breakbulk_plan::merge`]). Without it, `-p` and the feature flags are
+//! the plan's one command.
+//!
 //! `--host` and `--store-path` plan on another machine than the units':
 //! `--host` is the units' host triple, which rustc answers Cargo as
 //! (`breakbulk-shim`'s `host` module), and each `--store-path` a store
@@ -79,6 +86,7 @@ fn usage() -> ! {
          [--rustc-workspace-wrapper PATH] [--wrapper-env K=V]... [--variant-option NAME] \
          --target TRIPLE \
          --profile P [--features F]... [--all-features] [--no-default-features] [-p PKG]... \
+         [--invocation JSON]... \
          [--config X]... [--cargo-config FILE] [--spec FILE] --capabilities FILE \
          [--crates-io-source NAME --crates-io-directory DIR] [--trim-paths auto|on|off] \
          [--host TRIPLE] [--store-path PLANNING=UNIT]... [--host-store-path PLANNING=UNIT]... \
@@ -111,10 +119,7 @@ fn main() -> ExitCode {
         cargo_args: Vec::new(),
         target: Target::default(),
         profile: "dev".into(),
-        features: Vec::new(),
-        all_features: false,
-        no_default_features: false,
-        packages: Vec::new(),
+        invocations: Vec::new(),
         configs: Vec::new(),
         cargo_config: None,
         crates_io: None,
@@ -142,6 +147,10 @@ fn main() -> ExitCode {
     let mut crates_io_source = None;
     let mut crates_io_directory = None;
     let mut target = String::new();
+    // `-p` and the feature flags: the one invocation when no
+    // `--invocation` is given.
+    let mut flags = breakbulk_plan::trace::Invocation::default();
+    let mut flags_given = false;
     while let Some(a) = args.next() {
         let mut val = || args.next().unwrap_or_else(|| usage());
         match a.as_str() {
@@ -183,15 +192,34 @@ fn main() -> ExitCode {
                 opts.profile = val();
                 profiles.push(opts.profile.clone());
             }
-            "--features" => opts.features.extend(
-                val()
-                    .split([',', ' '])
-                    .filter(|f| !f.is_empty())
-                    .map(str::to_owned),
-            ),
-            "--all-features" => opts.all_features = true,
-            "--no-default-features" => opts.no_default_features = true,
-            "-p" | "--package" => opts.packages.push(val()),
+            "--features" => {
+                flags_given = true;
+                flags.features.extend(
+                    val()
+                        .split([',', ' '])
+                        .filter(|f| !f.is_empty())
+                        .map(str::to_owned),
+                )
+            }
+            "--all-features" => {
+                flags_given = true;
+                flags.all_features = true
+            }
+            "--no-default-features" => {
+                flags_given = true;
+                flags.no_default_features = true
+            }
+            "-p" | "--package" => {
+                flags_given = true;
+                flags.packages.push(val())
+            }
+            "--invocation" => match serde_json::from_str(&val()) {
+                Ok(i) => opts.invocations.push(i),
+                Err(e) => {
+                    eprintln!("breakbulk-plan: --invocation: {e}");
+                    return ExitCode::FAILURE;
+                }
+            },
             "--config" => opts.configs.push(val()),
             "--cargo-config" => opts.cargo_config = Some(val()),
             "--crates-io-source" => crates_io_source = Some(val()),
@@ -231,6 +259,15 @@ fn main() -> ExitCode {
             "--build-target-only" => build_target_only = true,
             _ => usage(),
         }
+    }
+    if opts.invocations.is_empty() {
+        opts.invocations.push(flags);
+    } else if flags_given {
+        eprintln!(
+            "breakbulk-plan: -p, --features, --all-features and --no-default-features are one \
+             invocation's; with --invocation, give each invocation its own"
+        );
+        return ExitCode::FAILURE;
     }
     opts.dylib_path = match (dylib_path_var, dylib_path_sep) {
         (Some(var), Some(sep)) => Some(breakbulk_format::DylibPath { var, sep }),

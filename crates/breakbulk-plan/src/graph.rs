@@ -1408,6 +1408,7 @@ impl<'a> Builder<'a> {
                 kind,
                 unit: c.id.clone(),
                 test,
+                invocation: 0,
             };
             let kinds: Vec<RootKind> = match self.ctx.kind {
                 // A workspace member that is also a build dependency is
@@ -1475,21 +1476,7 @@ impl<'a> Builder<'a> {
                 .map(str::to_owned)
         };
         let local = |p: &Package| p.is_path() && (p.dir() == skeleton || under(p.dir()).is_some());
-        let mut used: BTreeSet<(&str, &str)> = BTreeSet::new();
-        for c in units.values().filter(|u| u.is_compile()) {
-            for a in &c.args {
-                let Arg::Concat(pieces) = a else { continue };
-                for p in pieces {
-                    if let Piece::Ref(Reference::Out(o)) = p
-                        && o.output != "bin"
-                        && let Some(d) = units.get(&o.out)
-                        && d.is_compile()
-                    {
-                        used.insert((c.package.as_str(), d.package.as_str()));
-                    }
-                }
-            }
-        }
+        let used = breakbulk_format::used_package_edges(units, units.values());
         let ids: BTreeSet<&str> = units.values().map(|u| u.package.as_str()).collect();
         let nodes = self
             .metadata
@@ -1824,6 +1811,7 @@ impl<'a> Builder<'a> {
             packages: self.packages(&units)?,
             units,
             roots: self.roots()?,
+            invocations: Vec::new(),
         };
         if let Err(e) = breakbulk_format::doc_order(&plan) {
             bail!("{e}");

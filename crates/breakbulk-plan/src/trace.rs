@@ -69,11 +69,11 @@ pub struct Options {
     pub variant_option: Option<String>,
     pub target: Target,
     pub profile: String,
-    pub features: Vec<String>,
-    pub all_features: bool,
-    pub no_default_features: bool,
-    /// `-p` selection; empty means `--workspace`.
-    pub packages: Vec<String>,
+    /// The Cargo commands the plan traces, each with its own selection and
+    /// features (`--invocation`, or `-p` and the feature flags for one).
+    /// Cargo resolves features once per command, over the packages it
+    /// selects; separate commands give each selection its own resolution.
+    pub invocations: Vec<Invocation>,
     /// Extra `--config` values (files or `key=value`): source replacement,
     /// the toolchain spec's rustflags and linkers.
     pub configs: Vec<String>,
@@ -129,9 +129,58 @@ pub struct Options {
     pub host_store_paths: Vec<(String, String)>,
 }
 
+/// One Cargo command of a plan: the packages it selects and its feature
+/// flags (`breakbulk-plan --invocation <json>`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Invocation {
+    /// `-p` selection; empty means `--workspace`.
+    #[serde(default)]
+    pub packages: Vec<String>,
+    #[serde(default)]
+    pub features: Vec<String>,
+    #[serde(default)]
+    pub all_features: bool,
+    #[serde(default)]
+    pub no_default_features: bool,
+}
+
+impl Invocation {
+    /// The selection and feature arguments Cargo gets.
+    pub fn args(&self) -> Vec<String> {
+        let mut a = Vec::new();
+        if self.packages.is_empty() {
+            a.push("--workspace".into());
+        } else {
+            for p in &self.packages {
+                a.push("-p".into());
+                a.push(p.clone());
+            }
+        }
+        if !self.features.is_empty() {
+            a.extend(["--features".into(), self.features.join(",")]);
+        }
+        if self.all_features {
+            a.push("--all-features".into());
+        }
+        if self.no_default_features {
+            a.push("--no-default-features".into());
+        }
+        a
+    }
+}
+
+/// What one traced Cargo command produced.
+pub struct Traced {
+    pub records: Vec<Record>,
+    /// Its target and build directory.
+    pub target_dir: String,
+}
+
 /// What one trace produced.
 pub struct Trace {
-    pub records: Vec<Record>,
+    /// One per [`Options::invocations`], in order.
+    pub invocations: Vec<Traced>,
     pub metadata: Metadata,
     pub cargo_version: String,
     pub rustc_version: String,
@@ -145,17 +194,22 @@ pub struct Trace {
 }
 
 impl Trace {
-    pub fn context(&self, opts: &Options) -> Result<Context, Error> {
+    /// The context of the command that wrote into `target_dir`.
+    pub fn context(&self, opts: &Options, target_dir: &str) -> Result<Context, Error> {
         let project = crate::spec::ProjectConfig::of(opts)?;
         Ok(Context {
-            scratch: target_dir(opts),
+            scratch: target_dir.to_owned(),
             skeleton: opts.skeleton.trim_end_matches('/').to_owned(),
             host: self.host.clone(),
             target: opts.target.clone(),
             kind: opts.kind,
             variant: Variant {
                 profile: opts.profile.clone(),
-                features: opts.features.iter().cloned().collect(),
+                features: opts
+                    .invocations
+                    .iter()
+                    .flat_map(|i| i.features.iter().cloned())
+                    .collect(),
                 mode: opts.mode,
             },
             cargo_version: self.cargo_version.clone(),
@@ -411,34 +465,22 @@ fn common_args(opts: &Options, config: &Path) -> Vec<String> {
     a
 }
 
-fn selection_args(opts: &Options) -> Vec<String> {
-    let mut a = Vec::new();
-    if opts.packages.is_empty() {
-        a.push("--workspace".into());
+fn selection_args(opts: &Options, inv: &Invocation) -> Vec<String> {
+    let mut a = inv.args();
+    let at = if inv.packages.is_empty() {
+        1
     } else {
-        for p in &opts.packages {
-            a.push("-p".into());
-            a.push(p.clone());
-        }
-    }
-    a.extend(build_args(opts));
-    a
-}
-
-/// The target, profile and feature arguments of [`selection_args`].
-fn build_args(opts: &Options) -> Vec<String> {
-    let mut a = Vec::new();
-    a.extend(["--target".into(), opts.target.arg.clone()]);
-    a.extend(["--profile".into(), opts.profile.clone()]);
-    if !opts.features.is_empty() {
-        a.extend(["--features".into(), opts.features.join(",")]);
-    }
-    if opts.all_features {
-        a.push("--all-features".into());
-    }
-    if opts.no_default_features {
-        a.push("--no-default-features".into());
-    }
+        2 * inv.packages.len()
+    };
+    a.splice(
+        at..at,
+        [
+            "--target".into(),
+            opts.target.arg.clone(),
+            "--profile".into(),
+            opts.profile.clone(),
+        ],
+    );
     a
 }
 
@@ -486,8 +528,6 @@ pub fn run(opts: &Options) -> Result<Trace, Error> {
                 .map_err(|e| Error(format!("linking {}: {e}", link.display())))?;
         }
     }
-    let target = target_dir(opts);
-
     let cargo_version = output(
         {
             let mut c = command(opts, &opts.cargo);
@@ -532,31 +572,24 @@ pub fn run(opts: &Options) -> Result<Trace, Error> {
     if opts.cargo_args.is_empty() {
         bail!("no Cargo command to trace (--cargo-arg)");
     }
-    let sub = &opts.cargo_args;
-    let config = scratch.join("breakbulk-config.toml");
-    let mut config_text = format!(
-        "[build]\nrustc = {}\nrustc-wrapper = {}\nrustdoc = {}\ntarget-dir = {}\nbuild-dir = {}\n",
-        toml_str(&opts.rustc),
-        toml_str(&opts.shim),
-        toml_str(&rustdoc_link.display().to_string()),
-        toml_str(&target),
-        toml_str(&target),
-    );
-    // The runner, for `cargo test`'s test binaries and doctests. Cargo
-    // looks it up per compile kind (proc macros' tests run for the host),
-    // and reads it only to start a program (`Compilation::target_process`,
-    // rustdoc's `--test-runtool`), so other commands trace as without it.
-    let mut keys = vec![opts.target.short_name.as_str(), host.as_str()];
-    keys.dedup();
-    for key in keys {
-        config_text.push_str(&format!(
-            "[target.{}]\nrunner = [{}]\n",
-            toml_str(key),
-            toml_str(&runner_link.display().to_string())
-        ));
+    if opts.invocations.is_empty() {
+        bail!("no invocation to trace");
     }
-    std::fs::write(&config, config_text)
-        .map_err(|e| Error(format!("writing {}: {e}", config.display())))?;
+    // Each command gets its own target and build directory, records,
+    // `HOME` and `CARGO_HOME`, so they run in parallel without waiting for
+    // each other's locks; the first one's are the scratch directory's own.
+    let invs: Vec<Options> = (0..opts.invocations.len())
+        .map(|i| invocation_options(opts, i))
+        .collect();
+    let mut configs = Vec::new();
+    for o in &invs {
+        let s = PathBuf::from(&o.scratch);
+        for d in ["home", "cargo-home"] {
+            mkdir(&s.join(d))?;
+        }
+        configs.push(write_config(o, &host, &rustdoc_link, &runner_link)?);
+    }
+    let config = &configs[0];
 
     // cargo metadata, for the stubs and for the planner. It lists the
     // packages of the resolve for the features it is given, so it gets all
@@ -565,7 +598,7 @@ pub fn run(opts: &Options) -> Result<Trace, Error> {
     // has it, which is not what the variant's `-p` selection means.
     let mut cmd = command(opts, &opts.cargo);
     cmd.args(["metadata", "--format-version", "1", "--all-features"])
-        .args(common_args(opts, &config));
+        .args(common_args(opts, config));
     let mut meta_text = output(cmd, "cargo metadata")?;
     // -Zbuild-std: the standard library's packages too, for the stubs
     // (compiler_builtins has a build script) and the planner.
@@ -581,7 +614,7 @@ pub fn run(opts: &Options) -> Result<Trace, Error> {
             "--manifest-path",
         ])
         .arg(Path::new(&v.library).join("Cargo.toml"))
-        .args(common_args(opts, &config));
+        .args(common_args(opts, config));
         let std_text = output(cmd, "cargo metadata (the standard library's workspace)")?;
         let mut meta: serde_json::Value =
             serde_json::from_str(&meta_text).map_err(|e| Error(format!("cargo metadata: {e}")))?;
@@ -599,13 +632,101 @@ pub fn run(opts: &Options) -> Result<Trace, Error> {
         }
         meta_text = meta.to_string();
     }
-    let meta_path = scratch.join("metadata.json");
-    std::fs::write(&meta_path, &meta_text)
-        .map_err(|e| Error(format!("writing {}: {e}", meta_path.display())))?;
-    let metadata = Metadata::read(&meta_path)?;
+    for o in &invs {
+        let meta_path = Path::new(&o.scratch).join(METADATA_FILE);
+        std::fs::write(&meta_path, &meta_text)
+            .map_err(|e| Error(format!("writing {}: {e}", meta_path.display())))?;
+    }
+    let metadata = Metadata::read(&scratch.join(METADATA_FILE))?;
 
     check_wrappers(opts)?;
-    let record = scratch.join("record");
+    let several = invs.len() > 1;
+    let traced: Vec<Result<Traced, Error>> = std::thread::scope(|s| {
+        let running: Vec<_> = invs
+            .iter()
+            .zip(&opts.invocations)
+            .zip(&configs)
+            .map(|((o, inv), config)| s.spawn(move || trace_one(o, inv, config, several)))
+            .collect();
+        running
+            .into_iter()
+            .map(|h| h.join().expect("a trace thread does not panic"))
+            .collect()
+    });
+    Ok(Trace {
+        invocations: traced.into_iter().collect::<Result<_, _>>()?,
+        metadata,
+        cargo_version,
+        rustc_version,
+        nightly_features_allowed,
+        host,
+        rust_src_remap,
+        target_spec,
+    })
+}
+
+/// The options of invocation `i`: its own scratch directory, the scratch
+/// directory itself for the first.
+fn invocation_options(opts: &Options, i: usize) -> Options {
+    let mut o = opts.clone();
+    if i > 0 {
+        o.scratch = format!("{}/invocation-{i}", opts.scratch.trim_end_matches('/'));
+    }
+    o.invocations = vec![opts.invocations[i].clone()];
+    o
+}
+
+/// The generated config file, in `opts`' scratch directory: the rustc,
+/// the shim as wrapper and rustdoc, the target and build directories, and
+/// the test runner.
+fn write_config(
+    opts: &Options,
+    host: &str,
+    rustdoc_link: &Path,
+    runner_link: &Path,
+) -> Result<PathBuf, Error> {
+    let target = target_dir(opts);
+    let config = Path::new(&opts.scratch).join("breakbulk-config.toml");
+    let mut config_text = format!(
+        "[build]\nrustc = {}\nrustc-wrapper = {}\nrustdoc = {}\ntarget-dir = {}\nbuild-dir = {}\n",
+        toml_str(&opts.rustc),
+        toml_str(&opts.shim),
+        toml_str(&rustdoc_link.display().to_string()),
+        toml_str(&target),
+        toml_str(&target),
+    );
+    // The runner, for `cargo test`'s test binaries and doctests. Cargo
+    // looks it up per compile kind (proc macros' tests run for the host),
+    // and reads it only to start a program (`Compilation::target_process`,
+    // rustdoc's `--test-runtool`), so other commands trace as without it.
+    let mut keys = vec![opts.target.short_name.as_str(), host];
+    keys.dedup();
+    for key in keys {
+        config_text.push_str(&format!(
+            "[target.{}]\nrunner = [{}]\n",
+            toml_str(key),
+            toml_str(&runner_link.display().to_string())
+        ));
+    }
+    std::fs::write(&config, config_text)
+        .map_err(|e| Error(format!("writing {}: {e}", config.display())))?;
+    Ok(config)
+}
+
+/// Trace one Cargo command into `opts`' scratch directory.
+fn trace_one(
+    opts: &Options,
+    inv: &Invocation,
+    config: &Path,
+    several: bool,
+) -> Result<Traced, Error> {
+    let sub = &opts.cargo_args;
+    let what = if several {
+        format!("cargo {} {}", sub.join(" "), inv.args().join(" "))
+    } else {
+        format!("cargo {}", sub.join(" "))
+    };
+    let record = Path::new(&opts.scratch).join("record");
     if record.exists() {
         std::fs::remove_dir_all(&record)
             .map_err(|e| Error(format!("removing {}: {e}", record.display())))?;
@@ -613,8 +734,8 @@ pub fn run(opts: &Options) -> Result<Trace, Error> {
     mkdir(&record)?;
     let mut cmd = command(opts, &opts.cargo);
     cmd.args(sub)
-        .args(common_args(opts, &config))
-        .args(selection_args(opts))
+        .args(common_args(opts, config))
+        .args(selection_args(opts, inv))
         .env(RECORD_ENV, &record);
     if let Some(w) = &opts.rustc_wrapper {
         cmd.env(RUSTC_WRAPPER_ENV, w);
@@ -630,7 +751,7 @@ pub fn run(opts: &Options) -> Result<Trace, Error> {
         );
     }
     cmd.envs(opts.wrapper_env.iter().map(|(k, v)| (k, v)));
-    output(cmd, &format!("cargo {}", sub.join(" ")))?;
+    output(cmd, &what)?;
     let records = read_records(&record)?;
     // With the rustc-info cache off, every invocation asks; one that did
     // not means Cargo ignored `CARGO_CACHE_RUSTC_INFO=0` (assumption T2 in
@@ -640,20 +761,13 @@ pub fn run(opts: &Options) -> Result<Trace, Error> {
         .any(|r| r.mode == breakbulk_trace::record::Mode::Query && r.args == ["-vV"])
     {
         bail!(
-            "`cargo {}` sent no `rustc -vV` through the shim although its \
-             rustc-info cache is off (CARGO_CACHE_RUSTC_INFO=0)",
-            sub.join(" ")
+            "`{what}` sent no `rustc -vV` through the shim although its \
+             rustc-info cache is off (CARGO_CACHE_RUSTC_INFO=0)"
         );
     }
-    Ok(Trace {
+    Ok(Traced {
         records,
-        metadata,
-        cargo_version,
-        rustc_version,
-        nightly_features_allowed,
-        host,
-        rust_src_remap,
-        target_spec,
+        target_dir: target_dir(opts),
     })
 }
 

@@ -411,6 +411,54 @@ pub fn validate(plan: &Plan, opts: &ValidationOptions) -> Result<(), Vec<Validat
         }
     }
 
+    // Several commands: every unit is some command's, and a command's
+    // units name only its own units, so each command is a plan of its own
+    // (`Plan::invocation_plan`).
+    if plan.invocations.len() == 1 {
+        err(None, "a plan of one command lists no `invocations`".into());
+    }
+    let mut listed = BTreeSet::new();
+    for (n, inv) in plan.invocations.iter().enumerate() {
+        for id in &inv.units {
+            listed.insert(id);
+            let Some(u) = plan.units.get(id) else {
+                err(
+                    None,
+                    format!("invocation {n} lists unit {id}, which is not in the plan"),
+                );
+                continue;
+            };
+            for named in crate::named_units(u) {
+                if !inv.units.contains(&named) {
+                    err(
+                        Some(id),
+                        format!("names {named}, which is not a unit of invocation {n}"),
+                    );
+                }
+            }
+        }
+    }
+    if !plan.invocations.is_empty() {
+        for id in plan.units.keys().filter(|id| !listed.contains(id)) {
+            err(Some(id), "is no invocation's unit".into());
+        }
+    }
+    for root in &plan.roots {
+        let ok = match plan.invocations.get(root.invocation) {
+            Some(inv) => inv.units.contains(&root.unit),
+            None => plan.invocations.is_empty() && root.invocation == 0,
+        };
+        if !ok {
+            err(
+                None,
+                format!(
+                    "root {}/{} names invocation {}, which has no unit {}",
+                    root.package, root.target, root.invocation, root.unit
+                ),
+            );
+        }
+    }
+
     if errors.is_empty() {
         Ok(())
     } else {

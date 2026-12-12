@@ -10,6 +10,7 @@ pub mod capabilities;
 pub mod deps;
 mod docs;
 mod doctest;
+mod invocations;
 mod normalize;
 mod plan;
 mod render;
@@ -20,6 +21,7 @@ pub use capabilities::Capabilities;
 pub use deps::{Graph, crate_deps, crate_deps_of};
 pub use docs::render_docs;
 pub use doctest::{closure_runs, render_doctest};
+pub use invocations::{invocation_key, named_units, rename_units, traced_key, used_package_edges};
 pub use normalize::{normalize_arg, normalize_text, normalize_unit};
 pub use plan::*;
 pub use render::{

@@ -41,7 +41,8 @@ pub struct TestSpec {
     pub package_dir: Option<String>,
     /// The tested package's id.
     pub package_id: String,
-    /// Every path package the plan compiles ([`Plan::path_packages`]), by
+    /// Every path package the test binary's Cargo command compiles
+    /// ([`path_packages`]), by
     /// name: what a test runner that reads the package graph needs
     /// (`breakbulk.lib.testRunners.nextest` builds `cargo metadata` from
     /// it). By name, not id: an id has the version, so another package's
@@ -143,16 +144,27 @@ pub(crate) fn test_spec(tokens: &Tokens, plan: &Plan, unit: &str) -> Result<Test
         dylib_flags: runs.iter().map(|id| tokens.unit(id, "flags")).collect(),
         package_dir,
         package_id: c.package.clone(),
-        path_packages: path_packages(plan),
+        path_packages: path_packages(plan, invocation_of(plan, unit)),
     })
 }
 
-/// [`TestSpec::path_packages`]: the plan's path packages under the
-/// skeleton (the standard library's under `-Zbuild-std` are outside it,
-/// and `cargo metadata` resolves the workspace alone), by name.
-pub(crate) fn path_packages(plan: &Plan) -> BTreeMap<String, PathNode> {
+/// The command of a plan of several that built a root unit; 0 otherwise.
+fn invocation_of(plan: &Plan, unit: &str) -> usize {
+    plan.roots
+        .iter()
+        .find(|r| r.unit == unit)
+        .map_or(0, |r| r.invocation)
+}
+
+/// [`TestSpec::path_packages`]: the path packages under the skeleton of
+/// the plan's command `invocation` (the standard library's under
+/// `-Zbuild-std` are outside it, and `cargo metadata` resolves the
+/// workspace alone), by name. A command's own, not the plan's: a test
+/// binary of `cargo test -p a` is the same in a plan that also traced
+/// `cargo test -p b`.
+pub(crate) fn path_packages(plan: &Plan, invocation: usize) -> BTreeMap<String, PathNode> {
     let name = |id: &str| package_name_version(id).map(|(n, _)| n.to_owned());
-    plan.packages
+    plan.invocation_packages(invocation)
         .iter()
         .filter_map(|(id, p)| {
             let dir = workspace_dir(plan, id)?;
