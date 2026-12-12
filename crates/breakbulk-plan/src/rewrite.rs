@@ -16,7 +16,8 @@
 //! parsed: an output path is looked up as it is. Any other path inside the
 //! planner's scratch directory is an error naming the value.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::OnceLock;
 
 use breakbulk_format::{CrateSrcRef, EmptyRef, OutRef, Piece, Platform, Reference, SrcRef, Text};
 
@@ -27,16 +28,16 @@ use crate::records::Metadata;
 #[derive(Clone, Debug, Default)]
 pub struct Rewriter {
     /// The planner's scratch directory: target and build directory.
-    pub scratch: String,
+    scratch: String,
     /// The skeleton root: path packages live below it.
-    pub skeleton: String,
+    skeleton: String,
     /// The packages with a source view: the path packages in the
     /// skeleton. Registry and git crates have none, nor, under
     /// -Zbuild-std, the standard library's path packages.
     pub viewed: BTreeSet<String>,
     /// Other packages: crate directory (as Cargo names it, and resolved
     /// through symlinks) → package id.
-    pub crate_dirs: Vec<(String, String)>,
+    crate_dirs: Vec<(String, String)>,
     /// Compile outputs by path.
     pub outputs: BTreeMap<String, OutRef>,
     /// Run `OUT_DIR`s → run unit id and the `OUT_DIR` relative to Cargo's
@@ -57,7 +58,54 @@ pub struct Rewriter {
     /// `-Zbuild-std`: crates of the merged crates.io directory that are
     /// the toolchain's own (`library/vendor`): directory → its store path,
     /// kept as a literal like every toolchain path.
-    pub literal_dirs: Vec<(String, String)>,
+    literal_dirs: Vec<(String, String)>,
+    /// [`Rewriter::anchors`], indexed on first use; whatever changes them
+    /// resets it.
+    anchor_index: OnceLock<AnchorIndex>,
+}
+
+/// The anchors as a set with their lengths: every value is searched for
+/// all of them, one per package, so each candidate start is looked up
+/// rather than each anchor searched for in turn.
+#[derive(Clone, Debug)]
+struct AnchorIndex {
+    set: HashSet<String>,
+    /// The distinct lengths, ascending.
+    lens: Vec<usize>,
+    /// The bytes an anchor can start with.
+    first: [bool; 256],
+}
+
+impl AnchorIndex {
+    fn new<'a>(anchors: impl Iterator<Item = &'a str>) -> AnchorIndex {
+        let set: HashSet<String> = anchors.map(str::to_owned).collect();
+        let mut lens: Vec<usize> = set.iter().map(String::len).collect();
+        lens.sort_unstable();
+        lens.dedup();
+        let mut first = [false; 256];
+        for a in &set {
+            first[usize::from(a.as_bytes()[0])] = true;
+        }
+        AnchorIndex { set, lens, first }
+    }
+
+    /// Whether an anchor starts at `i`, as a whole path: what precedes it
+    /// cannot continue a path name, and it ends at the value's end, a `/`,
+    /// or a character that cannot continue a path name.
+    fn at(&self, s: &str, i: usize) -> bool {
+        let b = s.as_bytes();
+        if !self.first[usize::from(b[i])] || (i > 0 && is_path_char(b[i - 1])) {
+            return false;
+        }
+        self.lens
+            .iter()
+            .map(|l| i + l)
+            .take_while(|&end| end <= b.len())
+            .any(|end| {
+                (end == b.len() || b[end] == b'/' || !is_path_char(b[end]))
+                    && s.get(i..end).is_some_and(|a| self.set.contains(a))
+            })
+    }
 }
 
 /// Characters that can continue a path name.
@@ -161,6 +209,7 @@ impl Rewriter {
         // nor the toolchain path it resolves to is a crate source.
         self.crate_dirs
             .retain(|(d, _)| under(d, &library).is_none() && !toolchain.contains(d));
+        self.anchor_index = OnceLock::new();
         Ok(())
     }
 
@@ -175,26 +224,12 @@ impl Rewriter {
 
     /// The first anchored path in `s` at or after `from`: (start, end).
     fn next_path(&self, s: &str, from: usize) -> Option<(usize, usize)> {
-        let b = s.as_bytes();
-        let mut best: Option<usize> = None;
-        for a in self.anchors() {
-            let mut at = from;
-            while let Some(off) = s[at..].find(a) {
-                let i = at + off;
-                let end = i + a.len();
-                let start_ok = i == 0 || !is_path_char(b[i - 1]);
-                let end_ok = end == b.len() || b[end] == b'/' || !is_path_char(b[end]);
-                if start_ok && end_ok {
-                    best = Some(best.map_or(i, |x| x.min(i)));
-                    break;
-                }
-                at = i + 1;
-                while !s.is_char_boundary(at) {
-                    at += 1;
-                }
-            }
-        }
-        best.map(|i| (i, token_end(s, i)))
+        let index = self
+            .anchor_index
+            .get_or_init(|| AnchorIndex::new(self.anchors()));
+        (from..s.len())
+            .find(|&i| index.at(s, i))
+            .map(|i| (i, token_end(s, i)))
     }
 
     /// The references one absolute path becomes.
@@ -368,6 +403,43 @@ mod tests {
                 src("app/a"),
                 Piece::Literal("\x1f-L\x1f".into()),
                 src("app/b"),
+            ])
+        );
+    }
+
+    #[test]
+    fn anchors_match_whole_paths_only() {
+        let (foo, foo_bar) = ("registry+x#foo@1.0.0", "registry+x#foo-bar@1.0.0");
+        let r = Rewriter {
+            scratch: "/build/scratch/target".into(),
+            skeleton: "/build/skeleton".into(),
+            crate_dirs: vec![
+                ("/v/foo-bar".into(), foo_bar.into()),
+                ("/v/foo".into(), foo.into()),
+            ],
+            ..Default::default()
+        };
+        let src = |id: &str, rel: &str| {
+            Piece::Ref(Reference::CrateSrc(CrateSrcRef {
+                crate_src: id.into(),
+                rel: rel.into(),
+            }))
+        };
+        // Neither a longer name (`/v/foobar`), nor a path that only ends in
+        // an anchor (`/x/v/foo`), nor one inside a word (`é/v/foo`).
+        let t = r
+            .text(
+                "--a=/v/foobar:/x/v/foo:é/v/foo,/v/foo-bar/src/lib.rs /v/foo",
+                Some(foo),
+            )
+            .unwrap();
+        assert_eq!(
+            t,
+            Text::Concat(vec![
+                Piece::Literal("--a=/v/foobar:/x/v/foo:é/v/foo,".into()),
+                src(foo_bar, "src/lib.rs"),
+                Piece::Literal(" ".into()),
+                src(foo, ""),
             ])
         );
     }
