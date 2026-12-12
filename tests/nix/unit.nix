@@ -1747,6 +1747,129 @@ runTests "lib-unit" {
       ];
     };
 
+  # A plan's Cargo commands (lib/cargo-commands.nix): one with the
+  # selection and the variant's flags, or one per package, each with the
+  # features it accepts and the flags when it is a member; the doc plan
+  # stays one command.
+  testCargoCommandsInvocations =
+    let
+      plans =
+        featureUnification: select:
+        bb.cargoCommands.plans {
+          mode = "build";
+          profile = "release";
+          testProfile = "test";
+          inherit select featureUnification;
+          testSelect = select;
+          benchSelect = select;
+          bench = false;
+          docsNoDeps = true;
+          features = [
+            "fa"
+            "b/fb"
+            "shared/x"
+          ];
+          noDefaultFeatures = true;
+          allFeatures = false;
+          members = {
+            a = {
+              features.fa = [ ];
+              optionalDependencies = [ ];
+              dependencies = [ "shared" ];
+            };
+            b = {
+              features.fb = [ ];
+              optionalDependencies = [ ];
+              dependencies = [ ];
+            };
+          };
+        };
+      inv =
+        featureUnification: select: kind:
+        (plans featureUnification select).${kind}.invocations;
+    in
+    {
+      expr = {
+        selected = inv "selected" [ ] "build";
+        package = inv "package" [ ] "test";
+        outside = inv "package" [
+          "a"
+          "b"
+          "outside"
+        ] "build";
+        doc = inv "package" [ ] "doc";
+        unaccepted = (builtins.tryEval (inv "package" [ "b" ] "build")).success;
+      };
+      expected = {
+        selected = [
+          {
+            packages = [ ];
+            features = [
+              "fa"
+              "b/fb"
+              "shared/x"
+            ];
+            noDefaultFeatures = true;
+            allFeatures = false;
+          }
+        ];
+        package = [
+          {
+            packages = [ "a" ];
+            features = [
+              "fa"
+              "shared/x"
+            ];
+            noDefaultFeatures = true;
+            allFeatures = false;
+          }
+          {
+            packages = [ "b" ];
+            features = [ "b/fb" ];
+            noDefaultFeatures = true;
+            allFeatures = false;
+          }
+        ];
+        outside = [
+          {
+            packages = [ "a" ];
+            features = [
+              "fa"
+              "shared/x"
+            ];
+            noDefaultFeatures = true;
+            allFeatures = false;
+          }
+          {
+            packages = [ "b" ];
+            features = [ "b/fb" ];
+            noDefaultFeatures = true;
+            allFeatures = false;
+          }
+          {
+            packages = [ "outside" ];
+            features = [ ];
+            noDefaultFeatures = false;
+            allFeatures = false;
+          }
+        ];
+        doc = [
+          {
+            packages = [ ];
+            features = [
+              "fa"
+              "b/fb"
+              "shared/x"
+            ];
+            noDefaultFeatures = true;
+            allFeatures = false;
+          }
+        ];
+        # `fa` and `shared/x` are a's only.
+        unaccepted = false;
+      };
+    };
+
   testCheckGroupPrefixes = {
     expr = bb.checkGroups.properPrefixes "a/b/c/d";
     expected = [
