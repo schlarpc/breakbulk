@@ -551,7 +551,7 @@ pub fn render_unit_in<R: Resolve>(
                     repository_paths,
                     ..Hints::default()
                 },
-                seed: Some(id.to_string()),
+                seed: Some(crate::traced_key(id).to_owned()),
             })
         }
         UnitKind::Doctest | UnitKind::Doc => {
@@ -622,7 +622,7 @@ pub fn render_unit_in<R: Resolve>(
                     repository_paths,
                     build_script_hints: r.build_script_hints()?,
                 },
-                seed: Some(id.to_string()),
+                seed: Some(crate::traced_key(id).to_owned()),
             })
         }
     })

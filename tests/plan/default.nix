@@ -319,7 +319,7 @@ let
                   --metadata $TMPDIR/metadata.json | tee -a $out/report
               ''
             ) invocations}
-            [ ${toString (lib.length invocations)} = 3 ]
+            [ ${toString (lib.length invocations)} = 4 ]
           '';
       on =
         label: toolchain:

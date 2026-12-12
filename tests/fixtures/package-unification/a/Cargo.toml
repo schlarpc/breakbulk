@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+base = { path = "../base" }
 shared = { path = "../shared", features = ["fa"] }
 
 # Only a's tests: one `cargo test` of a and b gives b's tests `fdev` too.

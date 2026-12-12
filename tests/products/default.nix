@@ -1006,7 +1006,7 @@ let
           default = { };
           package.featureUnification = "package";
         }
-        // lib.genAttrs [ "a" "b" "shared" ] (p: {
+        // lib.genAttrs [ "a" "b" "base" "shared" ] (p: {
           packages = [ p ];
         });
         imports = [
@@ -2288,6 +2288,7 @@ in
         lib.concatMap unitSet [
           "a"
           "b"
+          "base"
           "shared"
         ]
       );
@@ -2327,6 +2328,7 @@ in
           [
             "a"
             "b"
+            "base"
             "shared"
           ];
       buildPlan = planOf "package" "build";
@@ -2338,13 +2340,18 @@ in
     assert lib.assertMsg (onlyInPackage == [ ] && onlyInPerPackage == [ ])
       "variants-package-unification: units only in the package variant ${toString onlyInPackage}, only in the per-package variants ${toString onlyInPerPackage}";
     assert lib.assertMsg (differing == [ ]) "variants-package-unification: ${toString differing}";
-    assert lib.assertMsg (lib.length buildPlan.invocations == 3 && lib.length cdylibRoots == 1)
+    assert lib.assertMsg (lib.length buildPlan.invocations == 4 && lib.length cdylibRoots == 1)
       "variants-package-unification: ${
         toString (lib.length buildPlan.invocations or 0)
       } invocations, cdylib roots ${builtins.toJSON cdylibRoots}";
     assert lib.assertMsg (
       !(docPlan ? invocations)
     ) "variants-package-unification: the doc plan is one command";
+    # `base` is selected in one command and a dependency in another, with
+    # one `-C metadata`: one of its units has a command suffix.
+    assert lib.assertMsg (lib.any (lib.hasInfix "~") (
+      lib.attrNames buildPlan.units
+    )) "variants-package-unification: no unit has a command suffix";
     assert lib.assertMsg (
       d t.default.packages.a != d t.package.packages.a
     ) "variants-package-unification: the default variant's a is the package variant's";
@@ -2367,9 +2374,9 @@ in
       ''
         set -euo pipefail
         out1() { "$@" | tee -a $TMPDIR/log; }
-        [ "$(out1 $selectedA/bin/a)" = "a fa+fb 5" ]
+        [ "$(out1 $selectedA/bin/a)" = "a base fa+fb 5" ]
         [ "$(out1 $selectedB/bin/b)" = "b fa+fb 5" ]
-        [ "$(out1 $packageA/bin/a)" = "a fa 2" ]
+        [ "$(out1 $packageA/bin/a)" = "a base fa 2" ]
         [ "$(out1 $packageB/bin/b)" = "b fb 2" ]
         # One `cargo test` of every member gives b's tests a's
         # dev-dependency feature; its own command does not.

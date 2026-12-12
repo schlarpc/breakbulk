@@ -1,3 +1,3 @@
 [workspace]
-members = ["a", "b", "shared"]
+members = ["a", "b", "base", "shared"]
 resolver = "2"

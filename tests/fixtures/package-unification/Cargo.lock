@@ -6,6 +6,7 @@ version = 4
 name = "a"
 version = "0.1.0"
 dependencies = [
+ "base",
  "shared",
 ]
 
@@ -15,6 +16,10 @@ version = "0.1.0"
 dependencies = [
  "shared",
 ]
+
+[[package]]
+name = "base"
+version = "0.1.0"
 
 [[package]]
 name = "shared"

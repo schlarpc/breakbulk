@@ -1,5 +1,5 @@
 fn main() {
-    println!("a {}", shared::features());
+    println!("a {} {}", base::name(), shared::features());
 }
 
 #[cfg(test)]
