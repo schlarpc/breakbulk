@@ -10,12 +10,21 @@
 #     select; testSelect; benchSelect;   # -p lists ([ ]: --workspace)
 #     bench;                     # whether the variant has a bench plan
 #     docsNoDeps;                # `cargo doc --no-deps`
+#     features; noDefaultFeatures; allFeatures;   # the variant's
+#     featureUnification;        # "selected" or "package"
+#     members;                   # { <name> = manifest.featureFacts …; }
 #   }
-#   => { <kind> = { argv; profile; packages; wrappers; }; }
+#   => { <kind> = { argv; profile; packages; invocations; wrappers; }; }
 #
 # for the kinds the variant plans. `wrappers`: whether the plan runs the
-# variant's rustc wrappers and gets its wrapper env.
-{ lib }:
+# variant's rustc wrappers and gets its wrapper env. `invocations`: the
+# Cargo commands the plan traces, each `{ packages; features;
+# noDefaultFeatures; allFeatures; }` (`breakbulk-plan --invocation`):
+# one with the plan's selection and the variant's feature flags, or with
+# `featureUnification = "package"` one per selected package, so that
+# each package's features are resolved as `cargo build -p <pkg>` resolves
+# them.
+{ lib, manifest }:
 let
   # Each row: `argv.<mode>`, a function of the variant's settings, or
   # absent when the kind has no form in that mode; `profile` and
@@ -66,24 +75,74 @@ let
     # check variant's plans share. No wrappers: the units rustdoc reads are
     # then a plain check variant's, and docs are nothing a lint or a
     # verifier can fail.
+    #
+    # One command whatever `featureUnification` says: the docs derivation
+    # writes one directory per crate, and a dependency that two commands
+    # document with different features would be two.
     doc = {
       argv = rec {
         build = s: [ "doc" ] ++ lib.optional s.docsNoDeps "--no-deps";
         check = build;
       };
       wrappers = false;
+      perPackage = false;
     };
   };
+
+  # The commands of a plan of selection `sel` ([ ]: the workspace). Per
+  # package, each gets the variant's features that the package accepts,
+  # as Cargo gives each selected member of one command
+  # (`Workspace::collect_matching_features`), and the feature flags when
+  # it is a member: a package outside the workspace takes none (Cargo
+  # rejects them for a command that selects no member). A feature that no
+  # selected package accepts is the error Cargo gives the one command.
+  invocationsOf =
+    s: perPackage: sel:
+    let
+      one = {
+        packages = sel;
+        inherit (s) features noDefaultFeatures allFeatures;
+      };
+      packages = if sel == [ ] then lib.attrNames s.members else sel;
+      facts = p: s.members.${p} or null;
+      accepted =
+        p:
+        lib.optionals (facts p != null) (
+          lib.filter (manifest.acceptsFeature ((facts p) // { name = p; })) s.features
+        );
+      unaccepted = lib.filter (f: !lib.any (p: lib.elem f (accepted p)) packages) s.features;
+      perPkg = map (p: {
+        packages = [ p ];
+        features = accepted p;
+        noDefaultFeatures = facts p != null && s.noDefaultFeatures;
+        allFeatures = facts p != null && s.allFeatures;
+      }) packages;
+    in
+    if s.featureUnification == "selected" || !perPackage then
+      [ one ]
+    else if unaccepted != [ ] then
+      throw "breakbulk: with featureUnification = \"package\", each selected package gets the variant's features it accepts, and none of ${lib.concatStringsSep ", " packages} accepts ${
+        lib.concatMapStringsSep ", " (f: "`${f}`") unaccepted
+      }"
+    else
+      perPkg;
 
   plans =
     s:
     lib.mapAttrs
-      (_: r: {
-        argv = r.argv.${s.mode} s;
-        profile = (r.profile or (s: s.profile)) s;
-        packages = (r.packages or (s: s.select)) s;
-        wrappers = r.wrappers or true;
-      })
+      (
+        _: r:
+        let
+          packages = (r.packages or (s: s.select)) s;
+        in
+        {
+          argv = r.argv.${s.mode} s;
+          profile = (r.profile or (s: s.profile)) s;
+          inherit packages;
+          invocations = invocationsOf s (r.perPackage or true) packages;
+          wrappers = r.wrappers or true;
+        }
+      )
       (
         lib.filterAttrs (
           kind: r:

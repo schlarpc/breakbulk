@@ -16,8 +16,10 @@
 #     variantOption = null;  # where the variant is set, for messages
 #     target = "x86_64-unknown-linux-gnu";
 #     profile = "dev";
-#     features = [ ]; allFeatures = false; noDefaultFeatures = false;
-#     packages = [ ];        # -p selection; [ ] means --workspace
+#     # The Cargo commands traced into one plan (lib/cargo-commands.nix):
+#     # each `{ packages = [ ]; features = [ ]; allFeatures = false;
+#     # noDefaultFeatures = false; }`, `packages = [ ]` meaning --workspace.
+#     invocations = [ { } ];
 #     configs = [ ];         # extra --config files or values (toolchain spec)
 #     cargoConfig = null;    # the variant's Cargo config file (TOML), or null
 #     capabilities = null;   # the toolchain's capabilities (null: toolchainFacts')
@@ -60,10 +62,7 @@
       kind ? "build",
       target,
       profile ? "dev",
-      features ? [ ],
-      allFeatures ? false,
-      noDefaultFeatures ? false,
-      packages ? [ ],
+      invocations ? [ { } ],
       configs ? [ ],
       # The variant's own Cargo configuration (`cargoConfig`), a TOML file:
       # Cargo gets it with `--config`, and the planner's reader of the
@@ -96,6 +95,37 @@
       hostStorePaths ? [ ],
     }:
     let
+      inv =
+        i:
+        {
+          packages = [ ];
+          features = [ ];
+          allFeatures = false;
+          noDefaultFeatures = false;
+        }
+        // i;
+      # One command as the flags of its own; several as `--invocation`
+      # each.
+      invocationArgs =
+        if lib.length invocations == 1 then
+          let
+            i = inv (lib.head invocations);
+          in
+          lib.concatMap (f: [
+            "--features"
+            f
+          ]) i.features
+          ++ lib.optional i.allFeatures "--all-features"
+          ++ lib.optional i.noDefaultFeatures "--no-default-features"
+          ++ lib.concatMap (p: [
+            "-p"
+            p
+          ]) i.packages
+        else
+          lib.concatMap (i: [
+            "--invocation"
+            (builtins.toJSON (inv i))
+          ]) invocations;
       caps =
         if capabilities != null then
           capabilities
@@ -167,16 +197,7 @@
         "--variant-option"
         variantOption
       ]
-      ++ lib.concatMap (f: [
-        "--features"
-        f
-      ]) features
-      ++ lib.optional allFeatures "--all-features"
-      ++ lib.optional noDefaultFeatures "--no-default-features"
-      ++ lib.concatMap (p: [
-        "-p"
-        p
-      ]) packages
+      ++ invocationArgs
       ++ lib.concatMap (c: [
         "--config"
         "${c}"

@@ -365,6 +365,44 @@ let
           default = false;
           description = "Pass `--all-features`.";
         };
+        featureUnification = mkOption {
+          type = types.enum [
+            "selected"
+            "package"
+          ];
+          default = "selected";
+          example = "package";
+          description = ''
+            Which packages share one feature resolution. Cargo turns on a
+            dependency's features once per command, for every package
+            the command selects, so a product built in one command with
+            its workspace can get features that `cargo build -p <pkg>`
+            would not give it.
+
+            - `selected`: one Cargo command per plan, for every package
+              of [`packages`](#workspacesnamevariantsnamepackages), as
+              `cargo build --workspace` (or `-p a -p b`) builds them
+              locally.
+            - `package`: one command per selected package
+              (`--workspace`: per member), each with the variant's
+              features that package accepts, as `cargo build -p <pkg>
+              --features …` builds it. Each product, test binary, lint
+              and coverage build is then exactly what that command gives
+              (crane's `buildPackage` builds each package this way). The
+              build, test, bench and check plans are traced so, one plan
+              each with every command in it; a unit two commands build
+              alike is one derivation. The doc plan stays one command, so
+              that each crate is documented once. A package's
+              dev-dependencies then reach only its own tests.
+
+            Cargo's own `resolver.feature-unification = "package"`
+            (unstable, `-Zfeature-unification`) works through the
+            project's config or [`cargoConfig`](#workspacesnamevariantsnamecargoconfig)
+            on a Cargo that allows unstable features; it resolves the
+            same features in one command, but marks every copy of a
+            selected package as primary (`CARGO_PRIMARY_PACKAGE`).
+          '';
+        };
         mode = mkOption {
           type = types.enum [
             "build"

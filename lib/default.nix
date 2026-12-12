@@ -116,7 +116,7 @@ let
   };
   versionReq = import ./modules/version-req.nix { inherit lib; };
   variants = import ./variants.nix { inherit lib manifest; };
-  cargoCommands = import ./cargo-commands.nix { inherit lib; };
+  cargoCommands = import ./cargo-commands.nix { inherit lib manifest; };
   testApps = import ./test-apps.nix {
     inherit lib;
     testRunsLib = testRuns;
@@ -329,6 +329,7 @@ let
       featureGates
       packageSettings
       cargoCommands
+      manifest
       ;
     targetTraitsLib = targetTraits;
   };

@@ -41,6 +41,9 @@
 #   testSelect = [ "<pkg>" ];  the test plan's -p list (default: select)
 #   benchSelect = [ "<pkg>" ]; the bench plan's -p list (default: select)
 #   noDefaultFeatures, allFeatures   passed to the planner
+#   featureUnification = "selected";  or "package": each plan but the doc
+#                              plan traces one Cargo command per selected
+#                              package (lib/cargo-commands.nix)
 #   variant = "<name>";        the variant's name in root stubs' messages
 #   packageOverrides."<name>@<version>" = { host = { env; envCapture; };
 #     target = { ... }; }      as breakbulk.instantiate takes them
@@ -92,6 +95,7 @@
   targetTraitsLib,
   packageSettings,
   cargoCommands,
+  manifest,
 }:
 pkgs:
 {
@@ -129,6 +133,7 @@ pkgs:
   benchSelect ? select,
   noDefaultFeatures ? false,
   allFeatures ? false,
+  featureUnification ? "selected",
   variant ? profile,
   # The `roots` option: `{ build; test; bench; doctests; }`, each a list
   # that replaces the prediction from the manifests, or null (or absent)
@@ -642,7 +647,14 @@ let
       benchSelect
       bench
       docsNoDeps
+      features
+      noDefaultFeatures
+      allFeatures
+      featureUnification
       ;
+    # What each member accepts as a feature, for its own command's share
+    # of the variant's features.
+    members = lib.mapAttrs (_: p: manifest.featureFacts (manifest.readManifest root p.dir)) wsRoots;
   };
 
   # breakbulk-plan's `--trim-paths`.
@@ -708,16 +720,13 @@ let
       inherit
         mode
         kind
-        features
         configs
         wsDir
-        noDefaultFeatures
-        allFeatures
         spec
         trimPaths
         variantOption
         ;
-      inherit (c) argv profile packages;
+      inherit (c) argv profile invocations;
       target = planningTargetArg.arg;
       cargoConfig = cargoConfigFile;
       rustcWrapper = p.rustcWrapper or null;

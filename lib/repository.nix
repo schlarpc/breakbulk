@@ -1297,6 +1297,7 @@ let
           features
           noDefaultFeatures
           allFeatures
+          featureUnification
           ;
         variant = vName;
         rootNames = ws.roots;
