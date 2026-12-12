@@ -15,7 +15,7 @@ differs in the output.
 | crane | breakbulk |
 | --- | --- |
 | `buildDepsOnly`, `cargoArtifacts` | nothing: every unit is its own derivation, and plans share the units that come out the same |
-| `buildPackage`, `cargoBuild` | `repo.workspaces.<ws>.packages.<pkg>`, one [product](../reference/outputs.md#products) per package |
+| `buildPackage`, `cargoBuild` | `repo.workspaces.<ws>.packages.<pkg>`, one [product](../reference/outputs.md#products) per package; with [`featureUnification = "package"`](#features-per-package), each built with its own package's features, as `cargo build -p <pkg>` |
 | `cargoTest` | a test run per test binary, in `repo.checks`; arguments after `--` in [`test.args`](../reference/options/packages.md#packagesnametestargs) |
 | `cargoDocTest` | a doctest run per library, in `repo.checks` |
 | `cargoNextest` | [`test.runner = breakbulk.lib.testRunners.nextest { }`](../reference/options/packages.md#packagesnametestrunner), for one package or in [`memberDefaults`](../reference/options/workspaces.md#workspacesnamememberdefaults); each test binary is still its own check |
@@ -25,7 +25,7 @@ differs in the output.
 | `cargoDoc` | `repo.workspaces.<ws>.target.<triple>.docs`, the folder `cargo doc` writes ([Documentation](../reference/outputs.md#documentation)); `--no-deps` is the default ([`docs.noDeps`](../reference/options/workspaces.md#workspacesnamevariantsnamedocsnodeps)); not in `repo.checks` |
 | `cargoAudit`, `cargoDeny` | not covered |
 | `cleanCargoSource`, `filterCargoSources`, a `fileset` source | automatic: one [source view](../explanation/configuration.md#source-views) per package; add files with [`extraSources`](../reference/options/packages.md#packagesnameextrasources), [`sources`](../reference/options/packages.md#packagesnamesources) and [`test.sourceScope`](../reference/options/packages.md#packagesnametestsourcescope) |
-| `cargoExtraArgs` (`--features`, `-p`) | a variant's [`features`](../reference/options/workspaces.md#workspacesnamevariantsnamefeatures), [`noDefaultFeatures`](../reference/options/workspaces.md#workspacesnamevariantsnamenodefaultfeatures) and [`packages`](../reference/options/workspaces.md#workspacesnamevariantsnamepackages) |
+| `cargoExtraArgs` (`--features`, `-p`) | a variant's [`features`](../reference/options/workspaces.md#workspacesnamevariantsnamefeatures), [`noDefaultFeatures`](../reference/options/workspaces.md#workspacesnamevariantsnamenodefaultfeatures) and [`packages`](../reference/options/workspaces.md#workspacesnamevariantsnamepackages); one `-p` per `buildPackage` is [`featureUnification = "package"`](#features-per-package) |
 | `CARGO_PROFILE` | a variant's [`profile`](../reference/options/workspaces.md#workspacesnamevariantsnameprofile) and [`testProfile`](../reference/options/workspaces.md#workspacesnamevariantsnametestprofile) |
 | `env` and other attributes of the derivation | [`packages.<name>.env`](../reference/options/packages.md#packagesnameenv), [`forTarget.env`](../reference/options/packages.md#packagesnamefortargetenv), [`forHost.env`](../reference/options/packages.md#packagesnameforhostenv), per package |
 | `nativeBuildInputs`, `buildInputs` | [`packages.<name>.nativeInputs`](../reference/options/packages.md#packagesnamenativeinputs) and [`inputs`](../reference/options/packages.md#packagesnameinputs), per package |
@@ -43,6 +43,41 @@ A product never runs tests, so `doCheck = false` has no counterpart. To
 leave test runs out of `repo.checks`, use a variant's
 [`tests`](../reference/options/workspaces.md#workspacesnamevariantsnametests)
 or [`test.binaries.<key>.enable`](../reference/options/packages.md#packagesnametestbinariesnameenable).
+
+## Features per package
+
+crane builds each package with a `cargo build -p <pkg>` of its own.
+breakbulk's default traces one Cargo command per plan, for every
+package of the variant, as `cargo build --workspace` does locally. Cargo
+turns a dependency's features on once per command, for every package
+the command selects. So when two packages use one dependency with
+different features, each of breakbulk's products gets both packages'
+features, and crane's products get only their own. Three ports shipped
+binaries that differed from crane's this way, one 4.8 % larger.
+
+Set the variant setting
+[`featureUnification`](../reference/options/workspaces.md#workspacesnamevariantsnamefeatureunification)
+to `"package"`, for every variant in the workspace's `variantDefaults`:
+
+```nix
+workspaces.host.variantDefaults.featureUnification = "package";
+```
+
+Each plan then traces one Cargo command per package, each with the
+variant's features that package accepts. Each product is then what
+`cargo build -p <pkg>` builds. Each test binary is what `cargo test -p
+<pkg>` builds, so a package's dev-dependencies reach only its own tests,
+as with crane's `cargoTest` per package. A clippy and a coverage variant
+lint and instrument the same units. It is still one plan per variant: a
+dependency that two packages build alike is one derivation, and the
+extra cost is one Cargo trace per package when the plan is made.
+
+[`products`](../reference/options/workspaces.md#workspacesnamevariantsnameproducts)
+does not change which features a product gets: it chooses which
+packages get products from the same plan.
+[`packages`](../reference/options/workspaces.md#workspacesnamevariantsnamepackages)
+does, as `-p` does. Two `buildPackage` calls for one package with
+different `--features` are still two variants, one per feature set.
 
 ## A repository with several workspaces
 
@@ -97,6 +132,8 @@ in
         cargo = stable;
       };
       fmt.enable = true;
+      # Each package with its own features, as crane builds it.
+      variantDefaults.featureUnification = "package";
       imports = [
         (breakbulk.variants.clippy { args = [ "-D" "warnings" ]; })
       ];

@@ -1525,7 +1525,11 @@ The packages this variant plans on a target, in every plan\.
 exclude form: each traced with ` -p `; features then name the
 selected packages’ own features, as with ` cargo build -p <pkg> --features <f> ` (` breakbulk.variants.featurePowerset `
 makes such variants with ` scope = "package" `)\. ` false `:
-nothing, no plan is traced\. For every variant on one target,
+nothing, no plan is traced\. Cargo resolves the features of
+the selected packages together, so a dependency they share
+gets every one’s features; with
+[` featureUnification = "package" `](\#workspacesnamevariantsnamefeatureunification)
+each package is resolved on its own\. For every variant on one target,
 set it in the target’s ` variantDefaults `
 (` workspaces.<ws>.targets.<triple>.variantDefaults.packages `)\.
 ` { exclude = [ … ]; } `: every member
@@ -1818,6 +1822,54 @@ false
 *Declared by:*
  - [lib/modules/workspaces\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/workspaces.nix)
 
+## `workspaces.<name>.variants.<name>.featureUnification`
+
+Which packages share one feature resolution\. Cargo turns on a
+dependency’s features once per command, for every package
+the command selects, so a product built in one command with
+its workspace can get features that ` cargo build -p <pkg> `
+would not give it\.
+
+ - ` selected `: one Cargo command per plan, for every package
+   of [` packages `](\#workspacesnamevariantsnamepackages), as
+   ` cargo build --workspace ` (or ` -p a -p b `) builds them
+   locally\.
+ - ` package `: one command per selected package
+   (` --workspace `: per member), each with the variant’s
+   features that package accepts, as ` cargo build -p <pkg> --features … ` builds it\. Each product, test binary, lint
+   and coverage build is then exactly what that command gives
+   (crane’s ` buildPackage ` builds each package this way)\. The
+   build, test, bench and check plans are traced so, one plan
+   each with every command in it; a unit two commands build
+   alike is one derivation\. The doc plan stays one command, so
+   that each crate is documented once\. A package’s
+   dev-dependencies then reach only its own tests\.
+
+Cargo’s own ` resolver.feature-unification = "package" `
+(unstable, ` -Zfeature-unification `) works through the
+project’s config or [` cargoConfig `](\#workspacesnamevariantsnamecargoconfig)
+on a Cargo that allows unstable features; it resolves the
+same features in one command, but marks every copy of a
+selected package as primary (` CARGO_PRIMARY_PACKAGE `)\.
+
+*Type:*
+one of “selected”, “package”
+
+*Default:*
+
+```nix
+"selected"
+```
+
+*Example:*
+
+```nix
+"package"
+```
+
+*Declared by:*
+ - [lib/modules/workspaces\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/workspaces.nix)
+
 ## `workspaces.<name>.variants.<name>.features`
 
 Features to enable (` --features `), as Cargo spells them (` pkg/feat ` is allowed)\.
@@ -1884,7 +1936,10 @@ and run their unit tests natively); a check variant’s ` check `
 then covers the test plan only\. A list of
 packages, or the exclude form: products for those only, from
 the same build plan of ` packages `\. Test binaries, test runs,
-doctests and benches do not depend on it\.
+doctests and benches do not depend on it\. It does not change
+which features a product gets: the build plan resolves the
+features of every package of ` packages ` together, unless
+[` featureUnification = "package" `](\#workspacesnamevariantsnamefeatureunification)\.
 ` { exclude = [ … ]; } `: every member
 ([` members `](\#workspacesnamemembers)) but those, as ` --workspace --exclude <entry>… ` selects; each is traced with ` -p `\. An entry is a
 package name, or a glob pattern as Cargo takes it (` * `, ` ? `, ` […] `,

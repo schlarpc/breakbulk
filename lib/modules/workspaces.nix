@@ -687,7 +687,11 @@ let
             selected packages' own features, as with `cargo build -p
             <pkg> --features <f>` (`breakbulk.variants.featurePowerset`
             makes such variants with `scope = "package"`). `false`:
-            nothing, no plan is traced. For every variant on one target,
+            nothing, no plan is traced. Cargo resolves the features of
+            the selected packages together, so a dependency they share
+            gets every one's features; with
+            [`featureUnification = "package"`](#workspacesnamevariantsnamefeatureunification)
+            each package is resolved on its own. For every variant on one target,
             set it in the target's `variantDefaults`
             (`workspaces.<ws>.targets.<triple>.variantDefaults.packages`).
             ${excludeFormDoc}
@@ -723,7 +727,10 @@ let
             then covers the test plan only. A list of
             packages, or the exclude form: products for those only, from
             the same build plan of `packages`. Test binaries, test runs,
-            doctests and benches do not depend on it.
+            doctests and benches do not depend on it. It does not change
+            which features a product gets: the build plan resolves the
+            features of every package of `packages` together, unless
+            [`featureUnification = "package"`](#workspacesnamevariantsnamefeatureunification).
             ${excludeFormDoc}
           '';
         };

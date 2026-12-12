@@ -558,6 +558,14 @@ Cargo builds:
 | profiles with the same settings (`release`, `bench`, a profile that only inherits `release`) | everything: a unit depends on a profile's settings, not its name | nothing |
 | profiles with different settings | nothing | everything |
 
+Each plan of a variant traces one Cargo command over its packages, so a
+dependency that two of them use with different features is built once,
+with both sets, as `cargo build --workspace` builds it.
+[`featureUnification = "package"`](../reference/options/workspaces.md#workspacesnamevariantsnamefeatureunification)
+traces one command per package instead, each with its own features, as
+`cargo build -p <pkg>` builds it; units that come out the same are still
+shared ([Several commands](internals/planner.md#several-commands)).
+
 A build variant has two profiles. Its
 [`profile`](../reference/options/workspaces.md#workspacesnamevariantsnameprofile)
 (default `release`) builds the products.

@@ -97,6 +97,26 @@ Every test run then has its output in `log`. A doctest check has its
 several test threads, lines in a varying order, so such a run is not
 reproducible: `nix build --rebuild` of it fails.
 
+## Lint and test each package as it ships
+
+One Cargo command over the whole workspace turns on, for every member, the
+features any member asks of a shared dependency, and in `cargo test` the
+features any member's dev-dependencies ask too. A product, its lints and
+its tests can then each see features the package alone does not have,
+and a test can pass only because another member's dev-dependency turned
+a feature on. To build, lint and test each package as `cargo build -p
+<pkg>` builds it, set
+[`featureUnification`](../reference/options/workspaces.md#workspacesnamevariantsnamefeatureunification)
+for every variant:
+
+```nix
+workspaces.main.variantDefaults.featureUnification = "package";
+```
+
+The clippy and coverage presets take it from `variantDefaults` too. Each
+plan traces one Cargo command per package, and units that come out the
+same are still one derivation.
+
 ## A clippy check fails where `cargo clippy` passes
 
 A clippy variant lints a workspace member twice when the member is also
