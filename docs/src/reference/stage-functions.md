@@ -66,8 +66,8 @@ attributes:
 | Attribute | Given to | Value |
 | --- | --- | --- |
 | `name` | stages and checks | The package's name in `Cargo.toml`. The product's derivation (its last stage's) is named `<name>-<version>`. |
-| `sourcePaths` | stages and checks | The store paths of the workspace's source views, of every crate source and of the workspace's vendor directory (which a nested Cargo in a build script compiles from). `noSourceReferences` fails when the product references one. |
-| `sourcePathFiles` | stages and checks | Files that list more source paths, one per line, made at build time. In dynamic-derivation mode, the store paths of the predicted views ([`predictSources`](options/packages.md#packagesnamepredictsourcesenable)), which evaluation cannot name. Otherwise empty. `noSourceReferences` reads them with `sourcePaths`. |
+| `sourcePaths` | stages and checks | The store paths of every crate source and of the workspace's vendor directory (which a nested Cargo in a build script compiles from): the source paths that change only with `Cargo.lock`. `noSourceReferences` fails when the product references one. |
+| `sourceViewName` | stages and checks | The store path name of every source view, predicted or not (`breakbulk-source`). The views are not listed: an edit gives a view a new path, and a stage that listed them would run again for an edit that changes no unit. `noSourceReferences` and `removeSourceReferences` recognise them by this name. |
 | `toolchainPaths` | stages and checks | The Rust toolchain's store paths: rustc, its sysroot, cargo and components such as rust-src. |
 | `package` | stages and checks | The package's `[package]` table from its `Cargo.toml`, as `builtins.fromTOML` reads it, with each field inherited from the workspace (`description.workspace = true`) replaced by the workspace's value. `wasmMetadata` takes its metadata defaults from it. |
 | `lockfile` | stages and checks | The workspace's `Cargo.lock`, a path. |
@@ -83,6 +83,7 @@ attributes:
 
 A product made with `breakbulk.mkProduct` directly has
 `name`, `sourcePaths` and `toolchainPaths` (empty unless given),
+`sourceViewName`,
 `linkedDebug`, `earlierDebug`, `debugSplit`, `stageOrder` and `checkName` as above,
 and the attributes of its `info` argument. The `wasmBindgen` stage
 matches the CLI from `info.lockfile` when there is no `info.wasmBindgen`,

@@ -1647,6 +1647,25 @@ let
     if rel == s then s else "${builtins.storeDir}/${lib.head (lib.splitString "/" rel)}";
   sourceStoreRoots = l: lib.unique (map (s: sourceStoreRoot (util.devirtualizeAndDiscard "${s}")) l);
 
+  # An extended regular expression matching `<storeDir>/<hash>-<name>`
+  # for each of `names`. The name ends there: no store path name goes on
+  # with a character the expression excludes after it. The hash is Nix's
+  # base 32 (no e, o, t, u), so a hash blanked to `e`s no longer matches.
+  namedStorePathRegex =
+    names:
+    "${lib.escapeRegex builtins.storeDir}/[0-9a-df-np-sv-z]{32}-(${concatStringsSep "|" (map lib.escapeRegex names)})([^A-Za-z0-9+._?=-]|$)";
+  # The columns of the hash in such a match.
+  hashColumns =
+    let
+      from = lib.stringLength builtins.storeDir + 2;
+    in
+    "${toString from}-${toString (from + 31)}";
+  # The names a stage or check recognises sources by: `names`, or the
+  # product's source views'.
+  sourceNamesOf =
+    names: product:
+    if names != null then names else lib.optional (product ? sourceViewName) product.sourceViewName;
+
   # Where stage `self` goes to run on the flat link output in this
   # product: after its last other stage before `install`, before `install`
   # (when it has one). A check knows the order (`product.stageOrder`),
@@ -1678,6 +1697,12 @@ let
           rustc's path remapping rewrites panic locations, `file!()` and
           debug information, not `env!` values.
 
+          It finds source views by their store path name in the files,
+          rather than from a list of their paths, so it does not depend
+          on them: an edit that changes a view but no unit (a README)
+          leaves the stage, the product and everything that uses the
+          product as they were.
+
           Use it only when the program never reads the path: a program
           that opens `CARGO_MANIFEST_DIR/assets/…` at run time finds it
           only while the source is in its closure. It is never added on
@@ -1699,10 +1724,19 @@ let
           type = types.nullOr (types.listOf storePathType);
           default = null;
           description = ''
-            The store paths whose hashes are replaced. `null`: the
-            product's `sourcePaths` (its source views, crate sources and
-            vendor directory) and the paths its `sourcePathFiles` list,
-            which `noSourceReferences` checks.
+            Store paths whose hashes are replaced, besides those `names`
+            finds. `null`: the product's `sourcePaths` (its crate sources
+            and vendor directory).
+          '';
+        };
+        options.names = mkOption {
+          type = types.nullOr (types.listOf types.str);
+          default = null;
+          description = ''
+            Store path names: the hash of every `<storeDir>/<hash>-<name>`
+            in the product's files is replaced, there and wherever else
+            in them it appears. `null`: the product's `sourceViewName`,
+            the name of every source view.
           '';
         };
       }
@@ -1716,9 +1750,7 @@ let
         }:
         let
           sources = if cfg.sources != null then cfg.sources else product.sourcePaths or [ ];
-          # Lists of more source paths, made at build time (the predicted
-          # views in dynamic-derivation mode); not with `sources` given.
-          sourceFiles = if cfg.sources != null then [ ] else product.sourcePathFiles or [ ];
+          names = sourceNamesOf cfg.names product;
           hashes = map (s: lib.substring 0 32 (lib.removePrefix "${builtins.storeDir}/" s)) (
             lib.filter (lib.hasPrefix "${builtins.storeDir}/") (sourceStoreRoots sources)
           );
@@ -1727,32 +1759,37 @@ let
           {
             hashes = concatStringsSep "\n" hashes + "\n";
             passAsFile = [ "hashes" ];
-            inherit sourceFiles;
+            namedRegex = lib.optionalString (names != [ ]) (namedStorePathRegex names);
           }
           ''
             set -euo pipefail
             ${copyIn input}
             copyIn "$out"
             filler=${lib.fixedWidthString 32 "e" ""}
+            find "$out" -type f -print0 | LC_ALL=C sort -z > $TMPDIR/files
+            # Every file's named paths first: one file may name a path in
+            # full and another only its hash.
             {
               cat "$hashesPath"
-              for f in $sourceFiles; do
-                sed -n 's|^${builtins.storeDir}/\([0-9a-z]\{32\}\).*|\1|p' "$f"
-              done
-            } | LC_ALL=C sort -u > $TMPDIR/hashes
+              if [ -n "$namedRegex" ]; then
+                while IFS= read -r -d "" f; do
+                  # -a: a binary file is searched as text.
+                  { LC_ALL=C grep -aoE "$namedRegex" "$f" || true; } | cut -c ${hashColumns}
+                done < $TMPDIR/files
+              fi
+            } | { grep -x '[0-9a-z]\{32\}' || true; } | LC_ALL=C sort -u > $TMPDIR/hashes
             hashesPath=$TMPDIR/hashes
             script=()
             while IFS= read -r h; do
-              [ -n "$h" ] && script+=(-e "s|$h|$filler|g")
+              script+=(-e "s|$h|$filler|g")
             done < "$hashesPath"
             [ ''${#script[@]} -gt 0 ] || exit 0
-            find "$out" -type f -print0 | LC_ALL=C sort -z | while IFS= read -r -d "" f; do
-              # -a: a binary file is searched as text.
+            while IFS= read -r -d "" f; do
               found=$(LC_ALL=C grep -aoFf "$hashesPath" "$f" | LC_ALL=C sort -u | tr '\n' ' ' || true)
               [ -n "$found" ] || continue
               echo "removeSourceReferences: ''${f#$out/}: $found"
               LC_ALL=C sed -i "''${script[@]}" "$f"
-            done
+            done < $TMPDIR/files
           ''
       );
 
@@ -2041,9 +2078,11 @@ let
           Fails when the closure of the checked output (by default the
           product's main output) contains a source path or a Rust toolchain
           path: a std panic location that names rust-src, or an embedded
-          `CARGO`, makes the whole toolchain a run-time dependency. A
-          separate `debug` output is not checked. Every product has this
-          check unless it is removed.
+          `CARGO`, makes the whole toolchain a run-time dependency. Source
+          views are recognised by their store path name, crate sources
+          and the vendor directory by their paths. A separate `debug`
+          output is not checked. Every product has this check unless it is
+          removed.
 
           A source named only by files matching `sourcesAllowedIn` is
           allowed. One toolchain reference is allowed: a toolchain path
@@ -2077,7 +2116,16 @@ let
               };
           in
           {
-            sources = paths "source" "the product's `sourcePaths` (its source views, crate sources and vendor directory) and the paths its `sourcePathFiles` list";
+            sources = paths "source" "the product's `sourcePaths` (its crate sources and vendor directory)";
+            names = mkOption {
+              type = types.nullOr (types.listOf types.str);
+              default = null;
+              description = ''
+                Store path names: a path of the closure with one of them is
+                a source too. `null`: the product's `sourceViewName`, the
+                name of every source view.
+              '';
+            };
             toolchain = paths "Rust toolchain" "the product's `toolchainPaths` (rustc, its sysroot, cargo, rust-src). `[ ]` checks sources only";
             sourcesAllowedIn = mkOption {
               type = types.nullOr (types.listOf types.str);
@@ -2103,9 +2151,7 @@ let
         }:
         let
           sources = if cfg.sources != null then cfg.sources else product.sourcePaths or [ ];
-          # Lists of more source paths, made at build time (the predicted
-          # views in dynamic-derivation mode); not with `sources` given.
-          sourceFiles = if cfg.sources != null then [ ] else product.sourcePathFiles or [ ];
+          names = sourceNamesOf cfg.names product;
           toolchain = if cfg.toolchain != null then cfg.toolchain else product.toolchainPaths or [ ];
           allowedIn =
             if cfg.sourcesAllowedIn != null then cfg.sourcesAllowedIn else product.sourcesAllowedIn or [ ];
@@ -2117,7 +2163,7 @@ let
           {
             closure = pkgs.closureInfo { rootPaths = [ input ]; };
             sourcesList = listFile "sources" sources;
-            inherit sourceFiles;
+            namedRegex = lib.optionalString (names != [ ]) "^${namedStorePathRegex names}";
             toolchainList = listFile "toolchain" toolchain;
             # readelf reads ELF of every architecture; objdump -p prints PE
             # imports ("DLL Name:").
@@ -2134,7 +2180,10 @@ let
           ''
             set -euo pipefail
             allSources=$TMPDIR/sources
-            cat "$sourcesList" $sourceFiles > "$allSources"
+            {
+              cat "$sourcesList"
+              [ -z "$namedRegex" ] || grep -E "$namedRegex" "$closure/store-paths" || true
+            } > "$allSources"
             bad=0
             badSource=0
             # Which closure path references which (`<ref> <path>` lines),

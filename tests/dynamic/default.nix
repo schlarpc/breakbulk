@@ -1199,8 +1199,8 @@ in
   manifestDirPredicted =
     (products.manifestDir [ { packages.app.predictSources.enable = true; } ])
     .workspaces.main.packages.app.checks.noSourceReferences;
-  # The same with removeSourceReferences, whose default sources take the
-  # predicted view's path from the same file: the check passes.
+  # The same with removeSourceReferences, which finds the predicted view
+  # by its name as the check does: the check passes.
   manifestDirPredictedScrubbed =
     (products.manifestDir [
       {

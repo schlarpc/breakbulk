@@ -12,7 +12,9 @@
 #     target = { triple = "x86_64-unknown-linux-gnu"; };
 #     inherit pkgs;
 #     # optional:
-#     sourcePaths = [ … ];   # source-view and crate-source store paths
+#     sourcePaths = [ … ];   # crate-source and vendor-directory store paths
+#                            # (source views are known by their name,
+#                            # util.sourceViewName)
 #     toolchainPaths = [ … ];   # rustc, its sysroot, cargo, toolchain components
 #     info = { lockfile = ./Cargo.lock; };  # extra `product` attributes
 #     drvName = "server-1.2.0";  # the product's derivation name (null:
@@ -42,7 +44,7 @@
 #     the `leading` stages (mkProducts: those the target's `debugInfo`
 #     inserts) unless it is ordered before one of them.
 #   - `run = { input, product, target, pkgs }: <derivation>`; `input` is the
-#     previous stage's output, `product` is `{ name; sourcePaths; toolchainPaths; } // info`,
+#     previous stage's output, `product` is `{ name; sourcePaths; sourceViewName; toolchainPaths; } // info`,
 #     plus `linkedDebug` (the `debug` output of `linked`, when it has one:
 #     the link units' debuginfo side files), `earlierDebug` (the `debug`
 #     output of the last earlier stage that has one, or null) and
@@ -379,6 +381,7 @@ let
           drv;
       product = {
         inherit name sourcePaths toolchainPaths;
+        inherit (util) sourceViewName;
       }
       # The link units' debuginfo side files, for the stage
       # that writes the product's `debug` output.

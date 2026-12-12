@@ -396,7 +396,7 @@ let
         # A build-dependency's run, for the build machine.
         grep -qE '^  tool 0\.1\.0 \(for the build machine\): .*`rerun-if-changed=/nonexistent/breakbulk-build-dep\.h`.*`packages\.tool\.' $log
         ! grep -q devdep $log
-        grep -qxE '  packages\.app\.buildScriptPaths\.allow = \[ "\.\./shared/version\.txt" "/[^"]*/\*-source/app/\.\./shared/notes\.txt" \];' $log
+        grep -qxE '  packages\.app\.buildScriptPaths\.allow = \[ "\.\./shared/version\.txt" "/[^"]*/\*-breakbulk-source/app/\.\./shared/notes\.txt" \];' $log
         grep -qxF '  packages.dep.buildScriptPaths.allow = [ "/nonexistent/breakbulk-tool.h" ];' $log
         grep -qxF '  packages.tool.buildScriptPaths.allow = [ "/nonexistent/breakbulk-build-dep.h" ];' $log
 

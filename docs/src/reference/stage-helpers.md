@@ -379,6 +379,12 @@ reference is `env!("CARGO_MANIFEST_DIR")` kept in a string:
 rustc's path remapping rewrites panic locations, `file!()` and
 debug information, not `env!` values.
 
+It finds source views by their store path name in the files,
+rather than from a list of their paths, so it does not depend
+on them: an edit that changes a view but no unit (a README)
+leaves the stage, the product and everything that uses the
+product as they were.
+
 Use it only when the program never reads the path: a program
 that opens `CARGO_MANIFEST_DIR/assets/…` at run time finds it
 only while the source is in its closure. It is never added on
@@ -396,12 +402,22 @@ It edits bytes, so it breaks a code signature made before it
 (the linker signs every binary for Apple's arm64 targets):
 `presets.darwin`'s `adhocSign`, after `install`, signs it again.
 
+#### `removeSourceReferences.names`
+
+Store path names: the hash of every `<storeDir>/<hash>-<name>`
+in the product's files is replaced, there and wherever else
+in them it appears. `null`: the product's `sourceViewName`,
+the name of every source view.
+
+*Type:* null or (list of string)
+
+*Default:* `null`
+
 #### `removeSourceReferences.sources`
 
-The store paths whose hashes are replaced. `null`: the
-product's `sourcePaths` (its source views, crate sources and
-vendor directory) and the paths its `sourcePathFiles` list,
-which `noSourceReferences` checks.
+Store paths whose hashes are replaced, besides those `names`
+finds. `null`: the product's `sourcePaths` (its crate sources
+and vendor directory).
 
 *Type:* null or (list of (string or absolute path or package))
 
@@ -890,9 +906,11 @@ Why other libraries are not allowed, for the failure message.
 Fails when the closure of the checked output (by default the
 product's main output) contains a source path or a Rust toolchain
 path: a std panic location that names rust-src, or an embedded
-`CARGO`, makes the whole toolchain a run-time dependency. A
-separate `debug` output is not checked. Every product has this
-check unless it is removed.
+`CARGO`, makes the whole toolchain a run-time dependency. Source
+views are recognised by their store path name, crate sources
+and the vendor directory by their paths. A separate `debug`
+output is not checked. Every product has this check unless it is
+removed.
 
 A source named only by files matching `sourcesAllowedIn` is
 allowed. One toolchain reference is allowed: a toolchain path
@@ -915,9 +933,19 @@ product's stage order (or, when the product has that stage
 already, its `sources`), besides narrowing and removing the
 check.
 
+#### `noSourceReferences.names`
+
+Store path names: a path of the closure with one of them is
+a source too. `null`: the product's `sourceViewName`, the
+name of every source view.
+
+*Type:* null or (list of string)
+
+*Default:* `null`
+
 #### `noSourceReferences.sources`
 
-The source store paths. `null`: the product's `sourcePaths` (its source views, crate sources and vendor directory) and the paths its `sourcePathFiles` list.
+The source store paths. `null`: the product's `sourcePaths` (its crate sources and vendor directory).
 
 *Type:* null or (list of (string or absolute path or package))
 

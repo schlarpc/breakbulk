@@ -805,7 +805,7 @@ rec {
       dir = toString (manifest.at root pkgDir);
     in
     lib.sources.cleanSourceWith {
-      name = "source";
+      name = util.sourceViewName;
       src = root;
       filter =
         path: type:
@@ -853,7 +853,7 @@ rec {
     else if nested != [ ] then
       throw "breakbulk: packages.${name}.sourceOverlay: \"${(lib.head nested).rel}\" is inside another entry's path"
     else
-      runCommand "source"
+      runCommand util.sourceViewName
         {
           # The entries' values, for instantiation's check that no setting
           # names a derivation of the plan taking the view (instantiate.nix

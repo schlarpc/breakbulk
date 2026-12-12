@@ -80,8 +80,12 @@
 #                    removeSourceReferences stage at its place; with that
 #                    stage only hash bytes change (to `e`), the check
 #                    passes and the product runs; with that stage blanking
-#                    nothing (`sources = [ ]`), the check fails naming its
-#                    `sources`, not a place after itself
+#                    nothing (`sources` and `names` empty), the check
+#                    fails naming its `sources`, not a place after itself
+#   manifest-dir-readme   the same with the dependency's README edited,
+#                    which changes its view but no unit: the
+#                    removeSourceReferences stage, the product and its
+#                    noSourceReferences check keep their derivations
 #   prefer-dynamic   -C prefer-dynamic: noSourceReferences allows the
 #                    sysroot that holds the libstd-*.so the binary loads
 #                    (nixpkgs' rustc), and fails on rust-overlay's rustc and
@@ -538,8 +542,9 @@ let
 
   # --- manifest-dir ------------------------------------------------------------
 
-  manifestDir = extra: mkRepo (fixtures + "/manifest-dir") ([ (oneWs "." "dev") ] ++ extra);
-  manifestDirRepo = manifestDir [
+  manifestDirAt = root: extra: mkRepo root ([ (oneWs "." "dev") ] ++ extra);
+  manifestDir = manifestDirAt (fixtures + "/manifest-dir");
+  scrubModules = [
     {
       packages.app.stages.removeSourceReferences = {
         after = "splitDebug";
@@ -547,6 +552,8 @@ let
       };
     }
   ];
+  manifestDirRepo = manifestDir scrubModules;
+  manifestDirReadme = manifestDirAt (edited "manifest-dir" "echo 'More words.' >> words/README.md") scrubModules;
 
   # --- product-meta ------------------------------------------------------------
 
@@ -3862,6 +3869,7 @@ in
   # same product names still fails.
   staticlib-sources =
     let
+      viewRegex = name: "${builtins.storeDir}/[0-9a-z]{32}-${name}";
       repo =
         extra:
         mkRepo (fixtures + "/crate-types") (
@@ -3884,9 +3892,12 @@ in
                   pkgs,
                   ...
                 }:
+                # The source views the archive names, in a file of its own.
                 pkgs.runCommand "stat-name-source" { } ''
                   cp -r --no-preserve=mode ${input} $out
-                  echo ${toString product.sourcePaths} > $out/where.txt
+                  find ${input} -name 'libstat*.a' -exec grep -aohE '${viewRegex product.sourceViewName}' {} + \
+                    | sort -u > $out/where.txt
+                  test -s $out/where.txt
                 '';
             };
           }
@@ -3898,14 +3909,11 @@ in
         failure = pkgs.testers.testBuildFailure naming.checks.noSourceReferences;
       }
       ''
-        # The archive names a source, so the passing check allowed it.
-        named=0
-        while IFS= read -r s; do
-          if [ -n "$s" ] && grep -aqF "$s" ${plain}/lib/libstat*.a; then named=1; fi
-        done < ${plain.checks.noSourceReferences.drvAttrs.sourcesList}
-        [ "$named" = 1 ] || { echo "the archive names no source: the test proves nothing" >&2; exit 1; }
+        # The archive names a source view, so the passing check allowed it.
+        grep -aqE '${viewRegex "breakbulk-source"}' ${plain}/lib/libstat*.a \
+          || { echo "the archive names no source: the test proves nothing" >&2; exit 1; }
         cat $failure/testBuildFailure.log
-        # where.txt names every source, the archive's too: none is allowed.
+        # where.txt names the archive's sources: none is allowed.
         grep -q 'references source' $failure/testBuildFailure.log
         if grep -q ': allowed$' $failure/testBuildFailure.log; then exit 1; fi
         touch $out
@@ -3921,7 +3929,10 @@ in
           {
             packages.app.stages.removeSourceReferences = {
               after = "splitDebug";
-              run = helpers.removeSourceReferences { sources = [ ]; };
+              run = helpers.removeSourceReferences {
+                sources = [ ];
+                names = [ ];
+              };
             };
           }
         ]).workspaces.main.packages.app;
@@ -3960,6 +3971,28 @@ in
         grep -qx "assets: ${builtins.storeDir}/${fillerHash}-.*/assets" run.txt
         touch $out
       '';
+
+  manifest-dir-readme =
+    let
+      app = repo: repo.workspaces.main.packages.app;
+      before = app manifestDirRepo;
+      after = app manifestDirReadme;
+      same =
+        what: f:
+        lib.assertMsg (
+          f before == f after
+        ) "manifest-dir-readme: the README changed the ${what}: ${f before} -> ${f after}";
+    in
+    assert lib.assertMsg (
+      (inst manifestDirRepo).sources.workspace.words != (inst manifestDirReadme).sources.workspace.words
+    ) "manifest-dir-readme: the README left the view as it was: the test proves nothing";
+    assert same "removeSourceReferences stage" (p: p.stages.removeSourceReferences.drvPath);
+    assert same "product" (p: p.drvPath);
+    assert same "product's path" (p: p.outPath);
+    assert same "noSourceReferences check" (p: p.checks.noSourceReferences.drvPath);
+    pkgs.runCommand "manifest-dir-readme" { passing = after.checks.noSourceReferences; } ''
+      touch $out
+    '';
 
   # A product linked with `-C prefer-dynamic` loads
   # libstd-*.so from the sysroot, which its RUNPATH names. With nixpkgs'

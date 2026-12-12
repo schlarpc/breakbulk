@@ -466,11 +466,12 @@ let
       # attribute: `wasmBindgen`, which the wasmBindgen stage runs.
       workspaceTools ? { },
       keepSourcePaths ? false,
+      # The source paths that change only with Cargo.lock. Not the source
+      # views: every edit gives them new paths, and a stage listing them
+      # would run again for an edit that changes no unit. Stages and
+      # checks know them by their name (`product.sourceViewName`).
       sourcePaths ?
-        attrValues inst.sources.workspace
-        ++ lib.concatMap attrValues (attrValues (inst.sources.workspaceTargets or { }))
-        ++ attrValues (inst.sources.predicted or { })
-        ++ attrValues inst.sources.crates
+        attrValues inst.sources.crates
         # A nested Cargo in a build script compiles crates from the
         # vendor directory, so what it builds names that directory, not
         # the crate sources it links to.
@@ -478,9 +479,6 @@ let
       # The toolchain's store paths: noSourceReferences fails when a
       # product's closure has one (field-trial gap 9).
       toolchainPaths ? inst.toolchainPaths or [ ],
-      # Files listing more source paths, one per line, read at build time:
-      # the predicted views in dynamic-derivation mode.
-      sourcePathFiles ? inst.sourcePathFiles or [ ],
     }:
     let
       setArgs = {
@@ -593,7 +591,7 @@ let
               // lib.optionalAttrs (workspaceTools ? wasmBindgen) { inherit (workspaceTools) wasmBindgen; }
               // lib.optionalAttrs (cargoPackages ? ${pkg}) { package = cargoPackages.${pkg}; }
               // {
-                inherit buildScriptFlags sourcePathFiles;
+                inherit buildScriptFlags;
                 # A staticlib's objects keep their debug information with
                 # real source paths: the final link, not this product,
                 # decides whether to split or strip it.

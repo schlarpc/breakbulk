@@ -167,7 +167,11 @@ the path, add the
 [`removeSourceReferences`](../reference/stage-helpers.md#removesourcereferences)
 stage to the package. It replaces the hash of every source path in the
 product's files with `e`s of the same length, as nixpkgs'
-`remove-references-to` does, and changes nothing else. breakbulk never
+`remove-references-to` does, and changes nothing else. It finds the
+source views by their store path name (`breakbulk-source`) rather than
+from a list of them, so an edit that changes a view but no unit, such as a
+README, leaves the stage and the product as they were, and with them every
+test run that uses the product. breakbulk never
 adds it by itself: a program that opens `CARGO_MANIFEST_DIR/assets/…` at
 run time works only while the source is in its closure, and fails after
 the scrub. Such a program keeps the reference: remove the check instead.

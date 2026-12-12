@@ -24,6 +24,13 @@ in
 rec {
   sha256 = hashString "sha256";
 
+  # The store path name of every source view, predicted or not. A stage
+  # or check recognises views by it rather than by a list of their paths:
+  # a list changes with every edit to a view, and with it everything
+  # downstream. Not nixpkgs' and fetchers' "source": a product may need
+  # one of those at run time.
+  sourceViewName = "breakbulk-source";
+
   # The module arguments breakbulk passes, in some evaluation, by name:
   # what each is.
   moduleArgs = {

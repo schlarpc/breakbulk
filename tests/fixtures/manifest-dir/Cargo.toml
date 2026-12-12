@@ -3,8 +3,15 @@
 # remapping does not rewrite env! values, so the product names its source
 # view: noSourceReferences fails, naming removeSourceReferences, and passes
 # once that stage blanks the hash; the program never reads the path, so it
-# still runs.
+# still runs. Its dependency `words` has a README: editing it changes
+# words' view but no unit, and so neither the stage nor the product.
 [package]
 name = "app"
 version = "0.1.0"
 edition = "2021"
+
+[workspace]
+members = ["words"]
+
+[dependencies]
+words = { path = "words" }
