@@ -164,23 +164,35 @@ pub fn plan_with_cargo_env(opts: &trace::Options) -> Result<(Plan, spec::CargoEn
         trace::check_location(opts, &t.metadata)?;
     }
     let several = t.invocations.len() > 1;
-    let mut plans = Vec::new();
-    let mut ctx = None;
-    for (traced, inv) in t.invocations.iter().zip(&opts.invocations) {
-        let c = t.context(opts, &traced.target_dir)?;
-        let plan = graph::Builder::new(&c, &t.metadata, &traced.records)
-            .and_then(|b| b.plan())
-            .map_err(|e| {
-                if several {
-                    Error(format!("`{}`: {e}", inv.args().join(" ")))
-                } else {
-                    e
-                }
-            })?;
-        plans.push(plan);
-        ctx.get_or_insert(c);
-    }
-    let ctx = ctx.expect("a trace has an invocation");
+    // Each command's records become its plan on a thread of their own:
+    // building a plan from the records takes about as long as Cargo's trace.
+    let plans: Vec<Result<Plan, Error>> = std::thread::scope(|s| {
+        let building: Vec<_> = t
+            .invocations
+            .iter()
+            .zip(&opts.invocations)
+            .map(|(traced, inv)| {
+                let t = &t;
+                s.spawn(move || {
+                    let c = t.context(opts, &traced.target_dir)?;
+                    graph::Builder::new(&c, &t.metadata, &traced.records)
+                        .and_then(|b| b.plan())
+                        .map_err(|e| {
+                            if several {
+                                Error(format!("`{}`: {e}", inv.args().join(" ")))
+                            } else {
+                                e
+                            }
+                        })
+                })
+            })
+            .collect();
+        building
+            .into_iter()
+            .map(|h| h.join().expect("a plan thread does not panic"))
+            .collect()
+    });
+    let plans = plans.into_iter().collect::<Result<Vec<_>, _>>()?;
     let args: Vec<Vec<String>> = opts.invocations.iter().map(|i| i.args()).collect();
     let mut plan = merge::merge(plans, &args)?;
     if let Some(p) = &prepared {
@@ -205,7 +217,7 @@ pub fn plan_with_cargo_env(opts: &trace::Options) -> Result<(Plan, spec::CargoEn
     .map_err(|errs| {
         Error(format!(
             "the traced plan is invalid (Cargo {}):\n{}",
-            ctx.cargo_version,
+            t.cargo_version,
             errs.iter()
                 .map(|e| format!("  {e}"))
                 .collect::<Vec<_>>()
