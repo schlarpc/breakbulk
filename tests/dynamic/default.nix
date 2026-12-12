@@ -368,6 +368,9 @@ let
         };
       }
     ];
+    # One Cargo command per package (`featureUnification = "package"`),
+    # with clippy and coverage variants of it.
+    package-unification = products.packageUnificationRepo;
     # Nightly `resolver.feature-unification = "package"`.
     feature-unification = mkRepo "feature-unification" [
       oneWs

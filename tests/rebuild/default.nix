@@ -157,6 +157,7 @@ let
     outside-reads = [ repository.repos.outside ];
     own-view = [ repository.repos.ownView ];
     package-named-build = [ dynamic.repos.package-named-build ];
+    package-unification = [ products.repos.packageUnificationRepo ];
     pkgid-short = [
       (plainAt "app" "pkgid-short" [
         {
