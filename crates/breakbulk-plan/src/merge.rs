@@ -9,7 +9,14 @@
 //! that unit; otherwise it is added, under its own key when that is free
 //! and under [`invocation_key`] when not. Equal bodies are equal
 //! derivations, so the plan keeps exactly one unit per derivation that
-//! the commands share.
+//! the commands share. A doctest is keyed by its package, so two commands
+//! that test a package with other features have its doctest under two
+//! keys too.
+//!
+//! A root is its command's: two commands can build the same one (two
+//! variants whose plans are one derivation). That one variant's commands
+//! build each root once is instantiation's to check, which knows which
+//! commands are whose.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -77,21 +84,13 @@ pub fn merge(plans: Vec<Plan>, args: &[Vec<String>]) -> Result<Plan, Error> {
                     let kind = plan.units[&id].kind();
                     let k = if !merged.units.contains_key(&id) {
                         id.clone()
-                    } else if matches!(kind, UnitKind::Doctest | UnitKind::Doc) {
-                        // Keyed by package or by crate, not by Cargo's hash:
-                        // two would be one wrapper, or one directory of the
-                        // docs.
+                    } else if kind == UnitKind::Doc {
+                        // Keyed by crate, not by Cargo's hash: two would be
+                        // one directory of the docs.
                         bail!(
-                            "{} has the {} {id}, which an earlier invocation has differently; \
-                             a plan has one {} per {}",
+                            "{} has the doc unit {id}, which an earlier invocation has \
+                             differently; a plan has one per documented crate",
                             at(),
-                            kind,
-                            kind,
-                            if kind == UnitKind::Doctest {
-                                "package"
-                            } else {
-                                "documented crate"
-                            }
                         );
                     } else {
                         invocation_key(&id, i)
@@ -115,21 +114,6 @@ pub fn merge(plans: Vec<Plan>, args: &[Vec<String>]) -> Result<Plan, Error> {
         for mut root in plan.roots {
             root.unit = keys[&root.unit].clone();
             root.invocation = i;
-            if let Some(other) = merged.roots.iter().find(|r| {
-                (&r.package, &r.target, r.kind, r.test)
-                    == (&root.package, &root.target, root.kind, root.test)
-            }) {
-                bail!(
-                    "{} and invocation {} (`{}`) both build the root {} {} of {}; a plan \
-                     has each root once, so select each package in one invocation",
-                    at(),
-                    other.invocation,
-                    args[other.invocation].join(" "),
-                    serde_json::to_string(&root.kind).expect("serializes"),
-                    root.target,
-                    root.package
-                );
-            }
             merged.roots.insert(root);
         }
         merged.variant.features.extend(plan.variant.features);
@@ -287,10 +271,52 @@ mod tests {
         assert_eq!(b1.units, b.units);
         assert_eq!(b1.roots, b.roots);
         assert_eq!(m.invocation_plan(0).units, a.units);
+        // Some commands, with the plan's keys, and the keys they give
+        // alone, in their order.
+        let only1 = m.commands_plan(&[1].into());
+        assert_eq!(
+            only1.units.keys().collect::<Vec<_>>(),
+            ["c-app~1", "c-dep~1", "c-tool"]
+        );
+        assert_eq!(only1.roots.len(), 1);
+        let pairs = |order: &[usize]| {
+            m.commands_keys(order)
+                .into_iter()
+                .map(|(a, b)| format!("{a}={b}"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            pairs(&[1]),
+            ["c-app~1=c-app", "c-dep~1=c-dep", "c-tool=c-tool"]
+        );
+        assert_eq!(
+            pairs(&[1, 0]),
+            [
+                "c-app=c-app~1",
+                "c-app~1=c-app",
+                "c-dep=c-dep~1",
+                "c-dep~1=c-dep",
+                "c-tool=c-tool"
+            ]
+        );
+        assert_eq!(
+            pairs(&[0, 1]),
+            [
+                "c-app=c-app",
+                "c-app~1=c-app~1",
+                "c-dep=c-dep",
+                "c-dep~1=c-dep~1",
+                "c-tool=c-tool"
+            ]
+        );
 
-        // A root of two invocations is an error.
-        let e = merge(vec![a.clone(), a.clone()], &args).unwrap_err();
-        assert!(e.0.contains("both build the root"), "{e}");
+        // A root of two invocations is each invocation's.
+        let m = merge(vec![a.clone(), a.clone()], &args).unwrap();
+        assert_eq!(
+            m.roots.iter().map(|r| r.invocation).collect::<Vec<_>>(),
+            [0, 1]
+        );
+        validate(&m, &ValidationOptions::default()).unwrap();
         // Equal bodies: one unit each, in both lists.
         let mut a2 = a.clone();
         a2.roots.clear();

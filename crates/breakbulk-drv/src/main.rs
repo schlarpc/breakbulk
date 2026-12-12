@@ -2,9 +2,13 @@
 //!
 //! ```text
 //! breakbulk-drv --plan <plan.json> --sources <file> --toolchains <file>
-//!     --overrides <file> --roots <file> --values <file> --outer <file>
-//!     [--predict <file>]
+//!     --overrides <file> (--roots <file> --outer <file> | --members <file>)
+//!     --values <file> [--predict <file>]
 //! ```
+//!
+//! `--members` is breakbulk-instantiate's: the variants whose commands the
+//! plan traced, each with its roots and outer.json, all of whose wrappers
+//! are this derivation's outputs.
 //!
 //! It runs instantiation exactly as IFD mode does (`breakbulk_instantiate`),
 //! resolves every derivation with the real paths (`dynamic::resolve`, the
@@ -41,8 +45,8 @@ use std::process::ExitCode;
 
 use breakbulk_format::Plan;
 use breakbulk_instantiate::dynamic::{self, Context, InputValue, Resolved, Values, Written};
-use breakbulk_instantiate::shape::Outer;
-use breakbulk_instantiate::{Inputs, instantiate};
+use breakbulk_instantiate::shape::Member;
+use breakbulk_instantiate::{Inputs, instantiate_members, members_of};
 use breakbulk_predict::view::{Outcome, ViewSpec, materialize, nar, outcome};
 use harmonia_protocol::types::DaemonStore as _;
 use harmonia_store_aterm::hash_modulo::{HashModulo, fill_deferred_outputs, hash_input_modulo};
@@ -58,8 +62,8 @@ use harmonia_store_remote::DaemonClientBuilder;
 type Res<T> = Result<T, String>;
 
 const USAGE: &str = "usage: breakbulk-drv --plan <plan.json> --sources <file> \
-    --toolchains <file> --overrides <file> --roots <file> --values <file> --outer <file> \
-    [--predict <file>]";
+    --toolchains <file> --overrides <file> (--roots <file> --outer <file> | --members <file>) \
+    --values <file> [--predict <file>]";
 
 /// Every source view's store path name (lib/util.nix `sourceViewName`),
 /// by which `removeSourceReferences` and `noSourceReferences` recognise
@@ -186,6 +190,7 @@ async fn run() -> Res<()> {
                         | "roots"
                         | "values"
                         | "outer"
+                        | "members"
                         | "predict"
                 )
             })
@@ -209,18 +214,29 @@ async fn run() -> Res<()> {
         sources: parse(&need("sources")?)?,
         toolchains: parse(&need("toolchains")?)?,
         overrides: parse(&need("overrides")?)?,
-        // `null` for plans without predicted roots (check plans).
-        roots: parse(&need("roots")?)?,
+        roots: None,
+    };
+    let members: Vec<Member> = match opts.get("members") {
+        Some(p) => {
+            if opts.contains_key("roots") || opts.contains_key("outer") {
+                return Err(format!(
+                    "--members takes the place of --roots and --outer\n{USAGE}"
+                ));
+            }
+            parse(p)?
+        }
+        // `roots.json` is `null` for plans without predicted roots (check
+        // plans).
+        None => members_of(parse(&need("roots")?)?, Some(parse(&need("outer")?)?)),
     };
     let mut values: Values = parse(&need("values")?)?;
     let predict: Vec<ViewSpec> = match opts.get("predict") {
         Some(p) => parse(p)?,
         None => Vec::new(),
     };
-    let outer: Outer = parse(&need("outer")?)?;
 
-    let units = instantiate(&inputs).map_err(|e| e.to_string())?;
-    let dplan = dynamic::dynamic_plan(&inputs, &units, &outer).map_err(|e| e.to_string())?;
+    let (units, shape) = instantiate_members(&inputs, &members).map_err(|e| e.to_string())?;
+    let dplan = dynamic::dynamic_plan_of(&units, shape).map_err(|e| e.to_string())?;
 
     let sd = store_dir()?;
     let remote = std::env::var("NIX_REMOTE").map_err(|_| {

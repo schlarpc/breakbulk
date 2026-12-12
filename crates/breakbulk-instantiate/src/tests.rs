@@ -1285,3 +1285,95 @@ fn escaping_matches_nix_to_json() {
 }
 
 mod dynamic;
+
+/// The smoke plan traced twice, as two variants' commands: every unit is
+/// both commands', and each command has the root.
+fn twice() -> Inputs {
+    let mut inputs = smoke_inputs();
+    let p = &mut inputs.plan;
+    let all: BTreeSet<UnitId> = p.units.keys().cloned().collect();
+    p.invocations = (0..2)
+        .map(|_| breakbulk_format::Invocation {
+            args: vec!["-p".into(), "smokeapp".into()],
+            units: all.clone(),
+        })
+        .collect();
+    let mut second: Vec<_> = p.roots.iter().cloned().collect();
+    for r in &mut second {
+        r.invocation = 1;
+    }
+    p.roots.extend(second);
+    inputs
+}
+
+fn member(id: &str, invocation: usize, outputs: &str) -> crate::shape::Member {
+    crate::shape::Member {
+        id: id.into(),
+        invocations: Some(vec![invocation]),
+        roots: Some(PredictedRoots {
+            variant: id.into(),
+            roots: vec![
+                proot("smokeapp", RootKind::Bin, false, None),
+                proot("it", RootKind::Test, true, Some(&[])),
+            ],
+        }),
+        outer: Some(crate::shape::Outer {
+            name: "ws-x86_64-unknown-linux-gnu".into(),
+            outputs: ["smokeapp/bin/smokeapp", "smokeapp/test/it"]
+                .iter()
+                .map(|n| {
+                    (
+                        n.to_string(),
+                        format!("{outputs}{}.drv", n.replace('/', ".")),
+                    )
+                })
+                .collect(),
+            units: Some(format!("{outputs}units.drv")),
+            runs: Some(format!("{outputs}runs.drv")),
+            doctests: BTreeMap::new(),
+            docs: None,
+        }),
+    }
+}
+
+#[test]
+fn members_share_units_and_have_their_own_roots() {
+    let inputs = twice();
+    let (units, shape) =
+        instantiate_members(&inputs, &[member("a", 0, "a-"), member("b", 1, "b-")]).unwrap();
+    assert_eq!(units.units, instantiate(&smoke_inputs()).unwrap().units);
+    assert_eq!(
+        units.roots.keys().collect::<Vec<_>>(),
+        [
+            "a:smokeapp/bin/smokeapp",
+            "a:smokeapp/test/it",
+            "b:smokeapp/bin/smokeapp",
+            "b:smokeapp/test/it"
+        ]
+    );
+    assert_eq!(units.roots["b:smokeapp/bin/smokeapp"].invocation, 1);
+    // Each variant's stub, named after it, under its id.
+    assert_eq!(
+        shape.nodes.keys().collect::<Vec<_>>(),
+        ["a:stub:smokeapp/test/it", "b:stub:smokeapp/test/it"]
+    );
+    assert!(attr(&shape.nodes["b:stub:smokeapp/test/it"], "message").contains("variant `b`"));
+    let names: Vec<String> = shape
+        .wrappers
+        .iter()
+        .map(|(_, d, o)| format!("{o} {}", attr(d, "name")))
+        .collect();
+    assert!(names.contains(
+        &"b-smokeapp.bin.smokeapp.drv ws-x86_64-unknown-linux-gnu-b-smokeapp.bin.smokeapp".into()
+    ));
+    assert_eq!(units.members["a"].len(), units.units.len());
+    // One output for two members is an error.
+    let e =
+        instantiate_members(&inputs, &[member("a", 0, "x-"), member("b", 1, "x-")]).unwrap_err();
+    assert!(e.0.contains("have the output"), "{e}");
+    // A member that has the root from two of its commands.
+    let mut both = member("a", 0, "a-");
+    both.invocations = Some(vec![0, 1]);
+    let e = instantiate_members(&inputs, &[both]).unwrap_err();
+    assert!(e.0.contains("variant `a`") && e.0.contains("twice"), "{e}");
+}

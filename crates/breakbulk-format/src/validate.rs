@@ -398,7 +398,13 @@ pub fn validate(plan: &Plan, opts: &ValidationOptions) -> Result<(), Vec<Validat
             ),
         }
         if let Some(prev) = seen_roots.insert(
-            (&root.package, &root.target, root.kind, root.test),
+            (
+                &root.package,
+                &root.target,
+                root.kind,
+                root.test,
+                root.invocation,
+            ),
             &root.unit,
         ) {
             err(

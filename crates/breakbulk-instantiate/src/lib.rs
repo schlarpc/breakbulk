@@ -1050,6 +1050,8 @@ fn stub(inputs: &Inputs, prefix: &str, p: &PredictedRoot, variant: &str) -> Resu
         what: RootWhat::Stub { reason, stub },
         build_script_runs: Vec::new(),
         debug_units: Vec::new(),
+        key: String::new(),
+        invocation: 0,
     })
 }
 
@@ -1093,6 +1095,8 @@ fn instantiate_roots(inputs: &Inputs, prefix: &str) -> Result<BTreeMap<String, R
                     .into_iter()
                     .collect()
             },
+            key: r.unit.clone(),
+            invocation: r.invocation,
         })
     };
     let mut out = BTreeMap::new();
@@ -1167,6 +1171,14 @@ fn check(inputs: &Inputs) -> Result<(), Error> {
 
 /// IFD mode: the content of `units.json`.
 pub fn instantiate(inputs: &Inputs) -> Result<UnitsJson, Error> {
+    let mut units = render(inputs)?;
+    let prefix = token_prefix(inputs);
+    units.roots = instantiate_roots(inputs, &prefix)?;
+    Ok(units)
+}
+
+/// Every unit, doctest and docs derivation of the plan, without roots.
+fn render(inputs: &Inputs) -> Result<UnitsJson, Error> {
     check(inputs)?;
     let prefix = token_prefix(inputs);
     let graph = Graph::new(&inputs.plan);
@@ -1219,12 +1231,145 @@ pub fn instantiate(inputs: &Inputs) -> Result<UnitsJson, Error> {
         version: UNITS_VERSION,
         pass_as_file_above: PASS_AS_FILE_ABOVE,
         units,
-        roots: instantiate_roots(inputs, &prefix)?,
+        roots: BTreeMap::new(),
         doctests,
         docs,
         nodes: BTreeMap::new(),
         wrappers: BTreeMap::new(),
+        members: BTreeMap::new(),
     })
+}
+
+/// The one member of an instantiation that is a single variant's: every
+/// command, `roots` (None: the plan's as they are) and `outer` (None: no
+/// wrappers).
+pub fn members_of(
+    roots: Option<PredictedRoots>,
+    outer: Option<shape::Outer>,
+) -> Vec<shape::Member> {
+    vec![shape::Member {
+        id: String::new(),
+        invocations: None,
+        roots,
+        outer,
+    }]
+}
+
+/// IFD mode with `--members`: `units.json` of a plan whose commands are
+/// several variants', and the wrappers of every member that has an
+/// outer.json. Units are rendered once; each member's roots, doctests,
+/// stubs and plan-wide wrappers are made from its own commands
+/// ([`Plan::commands_plan`]), so they are what a plan of those commands
+/// alone gives, the root unit's key in `breakbulk-root.json` included
+/// ([`Plan::commands_keys`]). A member with an id has its roots and
+/// nodes under `<id>:`.
+pub fn instantiate_members(
+    inputs: &Inputs,
+    members: &[shape::Member],
+) -> Result<(UnitsJson, shape::Shape), Error> {
+    let mut units = render(inputs)?;
+    let mut all = shape::Shape::default();
+    let mut outputs: BTreeMap<String, String> = BTreeMap::new();
+    let mut ids = BTreeSet::new();
+    for m in members {
+        if !ids.insert(m.id.as_str()) || (m.id.is_empty() && members.len() > 1) {
+            return err(format!(
+                "the members' ids must differ, and be set when there are several (`{}`)",
+                m.id
+            ));
+        }
+        let at = |e: Error| {
+            if m.id.is_empty() {
+                e
+            } else {
+                Error(format!("variant `{}`: {e}", m.id))
+            }
+        };
+        let (plan, keys) = match &m.invocations {
+            None => (
+                inputs.plan.clone(),
+                inputs
+                    .plan
+                    .units
+                    .keys()
+                    .map(|k| (k.clone(), k.clone()))
+                    .collect(),
+            ),
+            Some(c) => (
+                inputs.plan.commands_plan(&c.iter().copied().collect()),
+                inputs.plan.commands_keys(c),
+            ),
+        };
+        let mi = Inputs {
+            plan,
+            sources: inputs.sources.clone(),
+            toolchains: inputs.toolchains.clone(),
+            overrides: inputs.overrides.clone(),
+            roots: m.roots.clone(),
+        };
+        let mut share = UnitsJson {
+            roots: instantiate_roots(&mi, &token_prefix(&mi)).map_err(at)?,
+            docs: units.docs.clone(),
+            ..UnitsJson::default()
+        };
+        for r in share.roots.values_mut() {
+            if let RootWhat::Unit { unit, .. } = &r.what {
+                r.key = keys.get(unit).cloned().unwrap_or_else(|| unit.clone());
+            }
+        }
+        for (id, d) in units
+            .doctests
+            .iter()
+            .filter(|(id, _)| mi.plan.units.contains_key(*id))
+        {
+            if share
+                .doctests
+                .insert(breakbulk_format::traced_key(id).to_owned(), d.clone())
+                .is_some()
+            {
+                return Err(at(Error(format!(
+                    "two of its commands have the doctest {}; select each package in one",
+                    breakbulk_format::traced_key(id)
+                ))));
+            }
+        }
+        if let Some(outer) = &m.outer {
+            let nodes = if m.id.is_empty() {
+                String::new()
+            } else {
+                format!("{}:", m.id)
+            };
+            let s = shape::shape_of(&mi, &share, outer, &nodes).map_err(at)?;
+            for (_, _, o) in &s.wrappers {
+                if let Some(other) = outputs.insert(o.clone(), m.id.clone()) {
+                    return err(format!(
+                        "the members `{other}` and `{}` have the output {o}",
+                        m.id
+                    ));
+                }
+            }
+            all.nodes.extend(s.nodes);
+            all.wrappers.extend(s.wrappers);
+        }
+        if m.id.is_empty() {
+            units.roots.extend(share.roots);
+        } else {
+            units.roots.extend(
+                share
+                    .roots
+                    .into_iter()
+                    .map(|(n, r)| (format!("{}:{n}", m.id), r)),
+            );
+            units.members.insert(
+                m.id.clone(),
+                keys.into_iter()
+                    .filter(|(id, _)| units.units.contains_key(id))
+                    .map(|(id, k)| (k, id))
+                    .collect(),
+            );
+        }
+    }
+    Ok((units, all))
 }
 
 /// `units.json` as canonical JSON.

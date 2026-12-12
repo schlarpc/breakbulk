@@ -101,7 +101,12 @@ fn text(t: &Text, tokens: &Tokens) -> Result<String, Error> {
 /// The test spec of a test root unit, rendered with tokens, for its
 /// wrapper's `breakbulk-root.json`. `tokens` must resolve the package's
 /// source as its test units do ([`test_tokens`]).
-pub(crate) fn test_spec(tokens: &Tokens, plan: &Plan, unit: &str) -> Result<TestSpec, Error> {
+pub(crate) fn test_spec(
+    tokens: &Tokens,
+    plan: &Plan,
+    unit: &str,
+    invocation: usize,
+) -> Result<TestSpec, Error> {
     let Some(Unit::Compile(c)) = plan.units.get(unit) else {
         return err(format!("the test root unit {unit} is not a compile unit"));
     };
@@ -144,16 +149,8 @@ pub(crate) fn test_spec(tokens: &Tokens, plan: &Plan, unit: &str) -> Result<Test
         dylib_flags: runs.iter().map(|id| tokens.unit(id, "flags")).collect(),
         package_dir,
         package_id: c.package.clone(),
-        path_packages: path_packages(plan, invocation_of(plan, unit)),
+        path_packages: path_packages(plan, invocation),
     })
-}
-
-/// The command of a plan of several that built a root unit; 0 otherwise.
-fn invocation_of(plan: &Plan, unit: &str) -> usize {
-    plan.roots
-        .iter()
-        .find(|r| r.unit == unit)
-        .map_or(0, |r| r.invocation)
 }
 
 /// [`TestSpec::path_packages`]: the path packages under the skeleton of

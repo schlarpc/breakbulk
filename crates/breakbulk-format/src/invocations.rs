@@ -142,9 +142,20 @@ impl Plan {
         if self.invocations.is_empty() {
             return self.packages.clone();
         }
-        let ids = self.invocation_units(invocation);
-        let units = ids.iter().filter_map(|id| self.units.get(*id));
-        let used = used_package_edges(&self.units, units.clone());
+        self.packages_of(self.invocation_units(invocation))
+    }
+
+    /// The packages of the units `ids`, with the dependency edges their
+    /// compile units use.
+    fn packages_of<'a>(
+        &'a self,
+        ids: impl IntoIterator<Item = &'a UnitId>,
+    ) -> BTreeMap<String, PackageFacts> {
+        let units: Vec<&Unit> = ids
+            .into_iter()
+            .filter_map(|id| self.units.get(id))
+            .collect();
+        let used = used_package_edges(&self.units, units.iter().copied());
         let mut out = BTreeMap::new();
         for u in units {
             if out.contains_key(&u.package) {
@@ -160,6 +171,66 @@ impl Plan {
             out.insert(u.package.clone(), facts);
         }
         out
+    }
+
+    /// The commands `invocations` (indices into [`Plan::invocations`]) as
+    /// a plan of their own, with the plan's keys: their units, the
+    /// packages of those units with the edges they use, and the roots they
+    /// built. The commands keep their indices. Every command of a plan of
+    /// one command.
+    pub fn commands_plan(&self, invocations: &BTreeSet<usize>) -> Plan {
+        if self.invocations.is_empty() {
+            return self.clone();
+        }
+        let ids: BTreeSet<&UnitId> = invocations
+            .iter()
+            .flat_map(|&i| self.invocation_units(i))
+            .collect();
+        let packages = self.packages_of(ids.iter().copied());
+        let units: BTreeMap<UnitId, Unit> = ids
+            .iter()
+            .filter_map(|id| Some(((*id).clone(), self.units.get(*id)?.clone())))
+            .collect();
+        let mut p = self.clone();
+        p.units = units;
+        p.packages = packages;
+        p.roots = self
+            .roots
+            .iter()
+            .filter(|r| invocations.contains(&r.invocation))
+            .cloned()
+            .collect();
+        p
+    }
+
+    /// The key each unit of the commands `invocations` (in that order)
+    /// would have in a plan of those commands alone, by its key in this
+    /// plan: merging gives them as it gives any plan's keys (the key the
+    /// command traced, with the command's index among `invocations` added
+    /// when an earlier one has that key for another unit), and equal
+    /// units are one unit in both.
+    pub fn commands_keys(&self, invocations: &[usize]) -> BTreeMap<UnitId, UnitId> {
+        if self.invocations.is_empty() {
+            return self.units.keys().map(|k| (k.clone(), k.clone())).collect();
+        }
+        let mut keys = BTreeMap::new();
+        let mut taken = BTreeSet::new();
+        for (j, &i) in invocations.iter().enumerate() {
+            for id in self.invocation_units(i) {
+                if keys.contains_key(id) {
+                    continue;
+                }
+                let traced = traced_key(id);
+                let key = if taken.contains(traced) {
+                    invocation_key(traced, j)
+                } else {
+                    traced.to_owned()
+                };
+                taken.insert(key.clone());
+                keys.insert(id.clone(), key);
+            }
+        }
+        keys
     }
 
     /// Command `invocation` as a plan of its own, with the keys it traced

@@ -73,6 +73,30 @@ pub struct Outer {
     pub docs: Option<String>,
 }
 
+/// One variant's share of a plan that several variants' commands traced
+/// (`--members`): its commands, roots and outer.json. Each variant gets
+/// the wrappers, stubs, doctests and plan-wide sets it would get from a
+/// plan of its own commands.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Member {
+    /// What its roots and nodes are keyed under in `units.json`
+    /// (`<id>:<key>`). Empty for the one member of an instantiation that
+    /// is a single variant's, whose keys are plain.
+    pub id: String,
+    /// Its commands, indices into the plan's `invocations`, in the order
+    /// it gave them. None: every command of the plan.
+    #[serde(default)]
+    pub invocations: Option<Vec<usize>>,
+    /// Its predicted roots (`roots.json`), or None to take its commands'
+    /// roots as they are.
+    #[serde(default)]
+    pub roots: Option<crate::inputs::PredictedRoots>,
+    /// Its outer.json, or None for no wrappers.
+    #[serde(default)]
+    pub outer: Option<Outer>,
+}
+
 /// `breakbulk-root.json` in a wrapper's output.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -100,6 +124,7 @@ pub struct RootInfo {
 fn wrapper(
     inputs: &Inputs,
     prefix: &str,
+    nodes: &str,
     outer: &Outer,
     root_name: &str,
     root: &RootOut,
@@ -114,14 +139,14 @@ fn wrapper(
         // A test stub succeeds and logs why, so test runs and test binaries
         // can use it; a product stub fails, so the wrapper leaves it out.
         RootWhat::Stub { reason, .. } if root.test => (
-            tokens.unit(&format!("stub:{root_name}"), "out"),
+            tokens.unit(&format!("{nodes}stub:{root_name}"), "out"),
             None,
             Some(reason.clone()),
         ),
         RootWhat::Stub { reason, .. } => (String::new(), None, Some(reason.clone())),
     };
     let spec = match (&unit, root.test) {
-        (Some(u), true) => Some(test_spec(&tokens, &inputs.plan, u)?),
+        (Some(u), true) => Some(test_spec(&tokens, &inputs.plan, u, root.invocation)?),
         _ => None,
     };
     let info = RootInfo {
@@ -129,7 +154,7 @@ fn wrapper(
         target: root.target.clone(),
         kind: root.kind,
         test: root.test,
-        unit,
+        unit: unit.as_ref().map(|_| root.key.clone()),
         reason: reason.clone(),
         test_spec: spec,
         build_script_flags: root
@@ -189,6 +214,7 @@ const WRAPPER_FILES: &[&str] = &["debugRoot"];
 fn doctest(
     inputs: &Inputs,
     prefix: &str,
+    nodes: &str,
     units: &UnitsJson,
     outer: &Outer,
     package: &str,
@@ -197,7 +223,7 @@ fn doctest(
     let tokens = Tokens::new(inputs, prefix);
     let (drv, root, not_built) = match units.doctests.get(&format!("d-{package}")) {
         Some(d) => {
-            let root = tokens.unit(&doctest_node(package), "out");
+            let root = tokens.unit(&format!("{nodes}{}", doctest_node(package)), "out");
             (Some(d.clone()), root, String::new())
         }
         None => (
@@ -353,6 +379,17 @@ pub struct Shape {
 /// Every root's, doctest's and the docs' wrapper for `outer`, and the
 /// `units.drv` and `runs.drv` wrappers.
 pub fn shape(inputs: &Inputs, units: &UnitsJson, outer: &Outer) -> Result<Shape, Error> {
+    shape_of(inputs, units, outer, "")
+}
+
+/// [`shape`], with every node and wrapper key under `nodes` (a member's
+/// `<id>:`, or empty).
+pub(crate) fn shape_of(
+    inputs: &Inputs,
+    units: &UnitsJson,
+    outer: &Outer,
+    nodes_at: &str,
+) -> Result<Shape, Error> {
     let prefix = token_prefix(inputs);
     let mut nodes: BTreeMap<String, Drv> = BTreeMap::new();
     let mut wrappers = Vec::new();
@@ -379,10 +416,10 @@ pub fn shape(inputs: &Inputs, units: &UnitsJson, outer: &Outer) -> Result<Shape,
         if let RootWhat::Stub { stub, .. } = &root.what
             && root.test
         {
-            nodes.insert(format!("stub:{name}"), stub.clone());
+            nodes.insert(format!("{nodes_at}stub:{name}"), stub.clone());
         }
-        let w = wrapper(inputs, &prefix, outer, name, root, output)?;
-        wrappers.push((format!("wrapper:{name}"), w, output.clone()));
+        let w = wrapper(inputs, &prefix, nodes_at, outer, name, root, output)?;
+        wrappers.push((format!("{nodes_at}wrapper:{name}"), w, output.clone()));
     }
     let unpredicted: Vec<&str> = units
         .doctests
@@ -405,11 +442,15 @@ pub fn shape(inputs: &Inputs, units: &UnitsJson, outer: &Outer) -> Result<Shape,
                 "the root {other} and the doctest of {package} have the same output name {output}"
             ));
         }
-        let (d, w) = doctest(inputs, &prefix, units, outer, package, output)?;
+        let (d, w) = doctest(inputs, &prefix, nodes_at, units, outer, package, output)?;
         if let Some(d) = d {
-            nodes.insert(doctest_node(package), d);
+            nodes.insert(format!("{nodes_at}{}", doctest_node(package)), d);
         }
-        wrappers.push((format!("wrapper:{package}.doctest"), w, output.clone()));
+        wrappers.push((
+            format!("{nodes_at}wrapper:{package}.doctest"),
+            w,
+            output.clone(),
+        ));
     }
     match (&units.docs, &outer.docs) {
         (None, None) => {}
@@ -419,7 +460,8 @@ pub fn shape(inputs: &Inputs, units: &UnitsJson, outer: &Outer) -> Result<Shape,
                     "the root {other} and the docs have the same output name {output}"
                 ));
             }
-            nodes.insert(DOCS_NODE.into(), d.clone());
+            let docs = format!("{nodes_at}{DOCS_NODE}");
+            nodes.insert(docs.clone(), d.clone());
             let tokens = Tokens::new(inputs, &prefix);
             let w = small_drv(
                 inputs,
@@ -429,14 +471,14 @@ pub fn shape(inputs: &Inputs, units: &UnitsJson, outer: &Outer) -> Result<Shape,
                 WRAPPER_SCRIPT,
                 WRAPPER_FILES,
                 [
-                    ("root", tokens.unit(DOCS_NODE, "out")),
+                    ("root", tokens.unit(&docs, "out")),
                     ("debugRoot", String::new()),
                     ("notBuilt", String::new()),
                     ("rootJson", String::new()),
                 ],
             )
             .map_err(|e| Error(format!("docs: {e}")))?;
-            wrappers.push((format!("wrapper:{DOCS_NODE}"), w, output.clone()));
+            wrappers.push((format!("{nodes_at}wrapper:{DOCS_NODE}"), w, output.clone()));
         }
         (Some(_), None) => {
             return err("the plan has docs, but outer.json names no output for them");
@@ -452,7 +494,7 @@ pub fn shape(inputs: &Inputs, units: &UnitsJson, outer: &Outer) -> Result<Shape,
             return err(format!("the units output {output} is also a root's output"));
         }
         wrappers.push((
-            "wrapper:*units".into(),
+            format!("{nodes_at}wrapper:*units"),
             all_units(inputs, &prefix, outer, output)?,
             output.clone(),
         ));
@@ -464,7 +506,7 @@ pub fn shape(inputs: &Inputs, units: &UnitsJson, outer: &Outer) -> Result<Shape,
             ));
         }
         wrappers.push((
-            "wrapper:*runs".into(),
+            format!("{nodes_at}wrapper:*runs"),
             all_runs(inputs, &prefix, outer, output)?,
             output.clone(),
         ));

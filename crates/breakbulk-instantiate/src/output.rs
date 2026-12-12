@@ -37,7 +37,7 @@ pub const UNITS_VERSION: u32 = 5;
 /// them together to a quarter of the stack limit.
 pub const PASS_AS_FILE_ABOVE: usize = 64 * 1024;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UnitsJson {
     pub version: u32,
@@ -68,6 +68,12 @@ pub struct UnitsJson {
     /// `units.drv`, `runs.drv`, `docs.drv`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub wrappers: BTreeMap<String, Drv>,
+    /// With `--members`: each variant's compile and run units, by the key
+    /// its own commands give them ([`breakbulk_format::Plan::commands_keys`]),
+    /// to their key in `units`. Its roots and nodes are under `<id>:` in
+    /// `roots` and `nodes`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub members: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 /// The attributes of one derivation, passed to `derivation` after
@@ -134,6 +140,13 @@ pub struct RootOut {
     /// the wrapper's `debug`. Sorted.
     #[serde(skip_serializing)]
     pub debug_units: Vec<String>,
+    /// The root unit's key in a plan of the variant's own commands, as
+    /// `breakbulk-root.json` names it; the key in `units` otherwise.
+    #[serde(skip_serializing)]
+    pub key: String,
+    /// The command that built it ([`breakbulk_format::Root::invocation`]).
+    #[serde(skip_serializing)]
+    pub invocation: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

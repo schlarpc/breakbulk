@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Deserialize;
 
 use crate::output::{Drv, Part, UnitsJson, Value};
-use crate::shape::{Outer, shape};
+use crate::shape::{Outer, Shape, shape};
 use crate::{Error, Inputs, err};
 
 /// `values.json`: every input key's value, without string context, and the
@@ -81,8 +81,13 @@ pub fn dynamic_plan(
     units: &UnitsJson,
     outer: &Outer,
 ) -> Result<DynamicPlan, Error> {
+    dynamic_plan_of(units, shape(inputs, units, outer)?)
+}
+
+/// [`dynamic_plan`] of units and a root shape made apart, as
+/// [`crate::instantiate_members`] makes them.
+pub fn dynamic_plan_of(units: &UnitsJson, s: Shape) -> Result<DynamicPlan, Error> {
     let mut drvs: BTreeMap<String, Drv> = units.units.clone();
-    let s = shape(inputs, units, outer)?;
     drvs.extend(s.nodes);
     let mut order = Vec::new();
     let mut state: BTreeMap<String, bool> = BTreeMap::new();
@@ -106,6 +111,7 @@ pub fn dynamic_plan(
     }
     Ok(DynamicPlan { nodes })
 }
+
 fn refs(d: &Drv) -> impl Iterator<Item = &String> {
     d.attrs.values().flat_map(|v| match v {
         Value::Parts { parts } => parts
