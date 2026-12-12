@@ -201,9 +201,11 @@ let
     "CARGO_LOG"
     "CARGO_CACHE_*"
   ];
+  # rustc first: a rustup-style cargo package has a rustc too, which a
+  # target's toolchain with an added standard library wraps.
   pkgsList = lib.unique [
-    toolchain.cargo
     toolchain.rustc
+    toolchain.cargo
   ];
   prefix = "breakbulk: the dev shell of workspace `${name}`: ";
 

@@ -13,6 +13,10 @@ let
   inherit (lib) types mkOption;
   bt = import ./types.nix { inherit lib; };
   inherit (import ./package-settings.nix { inherit lib; }) settingsModule;
+  inherit (import ./toolchain.nix { inherit lib; }) toolchainType;
+  # A variant's wrapper: a program's path, or a function of each plan's
+  # toolchain (`{ toolchain }:`) that gives one.
+  wrapperType = types.nullOr (types.either types.str (types.functionTo types.str));
   nativeTriple = (import ../target-traits.nix { inherit lib; }).nativeTriple pkgs;
   planningPkgs = config.planning.pkgs;
   util = import ../util.nix { inherit lib; };
@@ -34,20 +38,6 @@ let
     `[!…]`). An entry that matches no member is an error (Cargo only
     warns).
   '';
-
-  # `workspaces.<ws>.toolchain.facts.capabilities.<name>` (lib/toolchain-facts.nix).
-  capabilityDocs = {
-    remapPathScope = ''
-      rustc takes `--remap-path-scope` (default: rustc 1.95 or later).
-      Without it, every unit remaps every path scope, so debug info names
-      no real source paths even where it is split off.
-    '';
-    trimPaths = ''
-      Cargo has the `trim-paths` profile setting (default: Cargo 1.101 or
-      later, nightly 1.101 included). The planner then turns it on when the
-      project has not.
-    '';
-  };
 
   # The workspace-only option of `workspaces.<ws>.targets.<triple>`; the
   # rest is ./target-spec.nix, merged with `targets.<triple>` per workspace
@@ -496,7 +486,7 @@ let
           '';
         };
         rustcWrapper = mkOption {
-          type = types.nullOr types.str;
+          type = wrapperType;
           default = null;
           example = lib.literalExpression ''"''${verus}/bin/verus-driver"'';
           description = ''
@@ -516,11 +506,15 @@ let
             The planner checks that `<wrapper> <rustc> --print sysroot`
             prints rustc's sysroot: a rustc driver must be built for this
             rustc, as a driver with its own sysroot makes the units name
-            that sysroot's crates.
+            that sysroot's crates. A target with a toolchain of its own
+            ([`targets.<triple>.toolchain`](targets.md#targetsnametoolchain))
+            needs a driver built for that rustc: a function
+            `{ toolchain }: …` gets each plan's (`rustc`, `cargo`,
+            `clippy`).
           '';
         };
         rustcWorkspaceWrapper = mkOption {
-          type = types.nullOr types.str;
+          type = wrapperType;
           default = null;
           example = lib.literalExpression ''"''${my-lints}/bin/my-lint-driver"'';
           description = ''
@@ -529,7 +523,8 @@ let
             Cargo starts `[<rustcWrapper>] <wrapper> <rustc> ARGS…` for
             members, so dependencies stay shared with a variant without
             it. Clippy's is clippy-driver
-            ([`breakbulk.variants.clippy`](../presets.md#clippy) sets it);
+            ([`breakbulk.variants.clippy`](../presets.md#clippy) sets it,
+            as `{ toolchain }: "''${toolchain.clippy}/bin/clippy-driver"`);
             `wrapperEnv` and `wrapperConfig` say what it reads.
           '';
         };
@@ -986,206 +981,10 @@ let
         };
 
         toolchain = mkOption {
-          type = types.submodule (tc: {
-            options = {
-              rustc = mkOption {
-                type = types.package;
-                default = pkgs.rustc;
-                defaultText = lib.literalExpression "pkgs.rustc";
-                description = "rustc (with `bin/rustc` and `bin/rustdoc`).";
-              };
-              cargo = mkOption {
-                type = types.package;
-                default = pkgs.cargo;
-                defaultText = lib.literalExpression "pkgs.cargo";
-                description = "cargo (with `bin/cargo`).";
-              };
-              clippy = mkOption {
-                type = types.package;
-                # Derivations compare by output path. A toolchain other
-                # than nixpkgs' (rust-overlay, fenix's combined ones)
-                # carries its own clippy-driver; nixpkgs' clippy is built
-                # for nixpkgs' rustc only.
-                default = if tc.config.rustc == pkgs.rustc then pkgs.clippy else tc.config.rustc;
-                defaultText = lib.literalExpression "if rustc == pkgs.rustc then pkgs.clippy else rustc";
-                description = ''
-                  clippy (with `bin/clippy-driver`), for clippy variants
-                  ([`breakbulk.variants.clippy`](../presets.md#clippy)).
-                  It must be built for the same rustc: planning compares
-                  `clippy-driver <rustc> --print sysroot` with rustc's
-                  sysroot and fails when they differ. The default is
-                  nixpkgs' clippy with nixpkgs' rustc, and `rustc` itself
-                  otherwise, as a rustup-style toolchain with the clippy
-                  component (rust-overlay's default profile, fenix's
-                  `toolchain`) has `bin/clippy-driver`.
-                '';
-              };
-              rustfmt = mkOption {
-                type = types.package;
-                default = if tc.config.rustc == pkgs.rustc then pkgs.rustfmt else tc.config.rustc;
-                defaultText = lib.literalExpression "if rustc == pkgs.rustc then pkgs.rustfmt else rustc";
-                description = ''
-                  rustfmt (with `bin/rustfmt` and `bin/cargo-fmt`), for the
-                  `fmt` check. Formatting differs between rustfmt releases,
-                  and `rustfmt.toml` options can need a nightly one, so it
-                  defaults to the workspace's own toolchain as `clippy` does:
-                  nixpkgs' rustfmt with nixpkgs' rustc, and `rustc` itself
-                  otherwise (a rustup-style toolchain with the rustfmt
-                  component has both programs).
-                '';
-              };
-              planning = mkOption {
-                type = types.submodule (p: {
-                  options =
-                    lib.genAttrs
-                      [
-                        "rustc"
-                        "cargo"
-                        "clippy"
-                      ]
-                      (
-                        n:
-                        mkOption {
-                          type = types.package;
-                          default = breakbulk.planning.toolchainDefault {
-                            inherit pkgs planningPkgs;
-                            toolchain = tc.config;
-                            planning = p.config;
-                            name = n;
-                            option = "workspaces.${name}.toolchain.planning.${n}";
-                          };
-                          defaultText = lib.literalMD (
-                            "`${n}` when [`planning.pkgs`](repository.md#planningpkgs) is for the units' system; "
-                            + "on another system, `planning.pkgs.${n}` when `${n}` is `pkgs.${n}`"
-                            + lib.optionalString (n == "clippy") ", and `planning.rustc` when `clippy` is `rustc`"
-                            + "; else required"
-                          );
-                          description = "The workspace's `${n}` built for the planning system.";
-                        }
-                      );
-                });
-                default = { };
-                example = lib.literalExpression ''
-                  {
-                    rustc = planningPkgs.rust-bin.stable."1.95.0".minimal;
-                    cargo = planningPkgs.rust-bin.stable."1.95.0".minimal;
-                  }
-                '';
-                description = ''
-                  The toolchain the planner runs: this toolchain built
-                  for the system of [`planning.pkgs`](repository.md#planningpkgs).
-                  Planning on another system than the units' needs it, as
-                  the planner runs rustc, cargo and the variants' rustc
-                  drivers there; breakbulk finds nixpkgs' own toolchain in
-                  `planning.pkgs`, and any other must be given (a
-                  rust-overlay toolchain: the same `rust-bin` expression
-                  in the planning package set). Its `rustc -vV` must be
-                  this toolchain's but for the `host:` line, and its `cargo
-                  -V` the same:
-                  `repo.checks."<ws>/planning-toolchain"` checks both.
-                '';
-              };
-              facts = mkOption {
-                type = types.submodule {
-                  options = {
-                    llvmMajor = mkOption {
-                      type = types.nullOr types.int;
-                      default = null;
-                      example = 23;
-                      description = ''
-                        The major release of the LLVM inside rustc: the
-                        LLVM tools presets take from nixpkgs (lld,
-                        clang, lld-link, llvm-ar) are of this release.
-                        `null`: nixpkgs' rustc's own `llvmPackages`, else
-                        breakbulk's table of Rust releases
-                        (`breakbulk.llvmVersions`), else `rustc -vV`.
-                      '';
-                    };
-                    llvmPackages = mkOption {
-                      type = types.nullOr types.raw;
-                      default = null;
-                      example = lib.literalExpression "pkgs.llvmPackages_23";
-                      description = ''
-                        The nixpkgs LLVM package set those tools come from
-                        (it also gives `llvmMajor`). `null`: nixpkgs'
-                        rustc's own, else `pkgs.llvmPackages_<llvmMajor>`.
-                      '';
-                    };
-                    bundledLld = mkOption {
-                      type = types.nullOr types.bool;
-                      default = null;
-                      description = ''
-                        Whether the toolchain ships its own lld
-                        (`rust-lld`, and `gcc-ld` for the C driver), as
-                        rust-lang's builds do: where rustc then links
-                        Linux targets with it, the presets link with
-                        nixpkgs' lld (the `lld` linker kind), and macOS
-                        targets link with the toolchain's `rust-lld`.
-                        `null`: false for a rustc with `llvmPackages`
-                        (nixpkgs', built with `--disable-lld`), true
-                        otherwise.
-                      '';
-                    };
-                    wasiSdkVersion = mkOption {
-                      type = types.nullOr types.str;
-                      default = null;
-                      example = "33";
-                      description = ''
-                        The wasi-sdk release whose wasi-libc the
-                        toolchain bundles for `wasm32-wasip2`: C code
-                        compiles against its headers
-                        (`presets.wasmComponent { withC = true; }`).
-                        `null`: from breakbulk's table of Rust releases
-                        (lib/wasi-sdk.nix).
-                      '';
-                    };
-                    capabilities = mkOption {
-                      type = types.submodule {
-                        options =
-                          lib.genAttrs
-                            [
-                              "remapPathScope"
-                              "trimPaths"
-                            ]
-                            (
-                              n:
-                              mkOption {
-                                type = types.nullOr types.bool;
-                                default = null;
-                                description = capabilityDocs.${n};
-                              }
-                            );
-                      };
-                      default = { };
-                      example = lib.literalExpression "{ remapPathScope = false; }";
-                      description = ''
-                        What this toolchain can do, where breakbulk would
-                        otherwise decide it from the rustc and cargo
-                        versions (or, for a toolchain whose `version`
-                        attribute is missing or not a Rust release, such
-                        as fenix's, by asking them through
-                        import-from-derivation). The planner and the
-                        instantiator read nothing else. Whether Cargo
-                        allows unstable features is not one of them: the
-                        planner asks the cargo it runs.
-                      '';
-                    };
-                  };
-                };
-                default = { };
-                example = lib.literalExpression "{ llvmMajor = 22; bundledLld = false; }";
-                description = ''
-                  Facts about this toolchain that breakbulk would
-                  otherwise read from its attributes, its own tables or
-                  the toolchain itself (`breakbulk.toolchainFacts.of`).
-                  Set one only for a source-built, forked or patched
-                  toolchain those misjudge; `null` keeps breakbulk's own
-                  answer. Presets read the result as `toolchain.facts`,
-                  so one setting here serves every target.
-                '';
-              };
-            };
-          });
+          type = toolchainType {
+            inherit pkgs planningPkgs;
+            option = "workspaces.${name}.toolchain";
+          };
           default = { };
           example = lib.literalExpression ''
             let tc = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
@@ -1194,7 +993,9 @@ let
           description = ''
             The toolchain this workspace is planned and built with. Any
             rustc/cargo pair works: nixpkgs, rust-overlay, fenix. A single
-            package that provides both may be given for both.
+            package that provides both may be given for both. A target
+            can add its standard library to it, or have a toolchain of its
+            own ([`targets.<triple>.toolchain`](targets.md#targetsnametoolchain)).
           '';
         };
 
@@ -1207,19 +1008,12 @@ let
                   types.path
                   types.package
                 ];
-                default = breakbulk.presetHelpers.chooseLinker {
-                  pkgs = pkgs.buildPackages;
-                  triple = (import ../target-traits.nix { inherit lib; }).nativeTriple pkgs.buildPackages;
-                  inherit
+                default =
+                  h.config.linkerFor
                     (breakbulk.toolchainFacts.resolve {
                       inherit pkgs planningPkgs;
                       inherit (config) toolchain;
-                    })
-                    facts
-                    ;
-                  kind = h.config.linkerKind;
-                  kinds = h.config.linkerKinds;
-                };
+                    }).facts;
                 defaultText = lib.literalMD "the build machine's linker of kind `linkerKind` (`breakbulk.presetHelpers.chooseLinker`)";
                 description = ''
                   The linker of the workspace's host units (build
@@ -1230,8 +1024,32 @@ let
                   own triple, host units' `-C linker` and `RUSTC_LINKER`
                   are rewritten to it. One linker for every plan, so the
                   host units of a native plan and of a cross plan are the
-                  same derivations.
+                  same derivations. A target with a rustc of its own
+                  ([`targets.<triple>.toolchain`](targets.md#targetsnametoolchain))
+                  builds its host units with that rustc, and by default
+                  links them with the linker of kind `linkerKind` for it.
                 '';
+              };
+              linkerFor = mkOption {
+                type = types.functionTo types.raw;
+                internal = true;
+                readOnly = true;
+                # Set, `linker` for every toolchain; else chosen for the
+                # toolchain that builds the host units, as rustc's own
+                # choice of linker differs between builds.
+                default =
+                  facts:
+                  if h.options.linker.highestPrio < (lib.mkOptionDefault { }).priority then
+                    h.config.linker
+                  else
+                    breakbulk.presetHelpers.chooseLinker {
+                      pkgs = pkgs.buildPackages;
+                      triple = (import ../target-traits.nix { inherit lib; }).nativeTriple pkgs.buildPackages;
+                      inherit facts;
+                      kind = h.config.linkerKind;
+                      kinds = h.config.linkerKinds;
+                    };
+                description = "The host units' linker for the toolchain that builds them, by its facts (`toolchainFacts`).";
               };
               linkerKind = mkOption {
                 type = types.nullOr types.str;

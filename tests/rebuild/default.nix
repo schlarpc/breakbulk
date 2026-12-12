@@ -178,7 +178,11 @@ let
       repository.repos.rootsPredicted
       repository.repos.rootsOverride
     ];
-    same-triple = [ presetFixtures.repos.sameTriple ];
+    same-triple = [
+      presetFixtures.repos.sameTriple
+      repository.repos.targetStd
+      repository.repos.targetOwn
+    ];
     same-workspace-products = [ products.repos.sameWsRepo ];
     snapshots = [ repository.repos.snapshots ];
     source-overlay = [ products.repos.sourceOverlayRepo ];

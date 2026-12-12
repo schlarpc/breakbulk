@@ -44,6 +44,7 @@
 #   breakbulk.flakeModule       a flake-parts module wrapping mkRepository
 # Toolchains: breakbulk.presets.<name> (lib/presets: target-spec modules),
 #   breakbulk.evalTargetSpec { pkgs; triple; toolchain; modules; },
+#   breakbulk.targetToolchain (lib/target-toolchain.nix: a target's toolchain),
 #   breakbulk.presetHelpers (the functions presets are built from),
 #   breakbulk.runners (lib/runners.nix), breakbulk.llvmVersions.
 # Tests: breakbulk.testRuns.mkTestRuns { ... } (test runs and doctests),
@@ -141,6 +142,8 @@ let
   };
   runners = import ./runners.nix { inherit lib; };
   planningLib = import ./planning.nix { inherit lib util targetTraits; };
+  targetToolchain = import ./target-toolchain.nix { inherit lib toolchainFacts planningLib; };
+  inherit (import ./modules/toolchain.nix { inherit lib; }) toolchainType;
   wrappers = import ./wrappers.nix { inherit lib util; };
   testRunners = import ./test-runners.nix { inherit lib util; };
   presetsLib = import ./presets {
@@ -162,12 +165,15 @@ let
   androidNdk = import ./android-ndk.nix { inherit lib; };
 
   # The spec of one target (lib/modules/target-spec.nix) with `toolchain`
-  # (a workspace's: `{ rustc; cargo; facts; … }`): `modules` (the
-  # repository's and the workspace's definitions) evaluated, then again
-  # with the `preset` they chose imported. Not one evaluation: a module's
-  # imports cannot depend on the options it defines. `first` is the
-  # evaluation before the preset. The module argument `toolchain` has
-  # the facts resolved (`toolchainFacts.of`, with `facts` as overrides).
+  # (a workspace's: `{ rustc; cargo; facts; … }`, the rest its defaults):
+  # `modules` (the repository's and the workspace's definitions)
+  # evaluated, then again with the `preset` they chose imported. Not one
+  # evaluation: a module's imports cannot depend on the options it
+  # defines. `first` is the evaluation before the preset. `toolchain` of
+  # the result is the target's (lib/target-toolchain.nix), from the
+  # definitions before the preset: presets read it, so none sets it. The
+  # module argument `toolchain` is that, with the facts resolved
+  # (`toolchainFacts.of`, with `facts` as overrides).
   evalTargetSpec =
     {
       pkgs,
@@ -185,11 +191,36 @@ let
       planningPkgs ? null,
     }:
     let
+      pp = if planningPkgs == null then pkgs else planningPkgs;
+      # The workspace's toolchain with its options' defaults, as the
+      # target's toolchain defaults to it.
+      workspaceToolchain =
+        (lib.evalModules {
+          modules = [
+            {
+              options.toolchain = lib.mkOption {
+                type = toolchainType {
+                  inherit pkgs;
+                  planningPkgs = pp;
+                  option = "workspaces.<ws>.toolchain";
+                };
+                default = { };
+              };
+              config.toolchain = toolchain;
+            }
+          ];
+        }).config.toolchain;
+      resolved = targetToolchain.resolve {
+        inherit pkgs planningPkgs triple;
+        workspace = workspaceToolchain;
+        target = first.config.toolchain;
+      };
       first = lib.evalModules {
         modules = [ ./modules/target-spec.nix ] ++ modules;
         specialArgs = {
-          inherit pkgs workspace;
-          toolchain = toolchainFacts.resolve { inherit pkgs toolchain planningPkgs; };
+          inherit pkgs workspace workspaceToolchain;
+          breakbulkPlanningPkgs = pp;
+          toolchain = resolved;
           name = triple;
           breakbulk = self;
           breakbulkPresets = presets;
@@ -199,6 +230,8 @@ let
           names = [
             "pkgs"
             "workspace"
+            "workspaceToolchain"
+            "breakbulkPlanningPkgs"
             "toolchain"
             "name"
             "breakbulk"
@@ -209,7 +242,11 @@ let
       };
       inherit (first.config) preset;
     in
-    first.extendModules { modules = lib.optional (preset != null) preset; } // { inherit first; };
+    first.extendModules { modules = lib.optional (preset != null) preset; }
+    // {
+      inherit first;
+      toolchain = resolved;
+    };
 
   mkFetch =
     pkgs:
@@ -347,6 +384,7 @@ let
       ;
     nixFeatures = featureGates;
     planning = planningLib;
+    inherit targetToolchain;
     # The constructors of the built-in `sources` entries.
     sourceSteps = sourceViews.steps;
 

@@ -18,6 +18,12 @@
 #                       `<ws>/planning-toolchain` passes for a planning
 #                       toolchain of the workspace's release and fails,
 #                       printing both, for another
+#   planning-target-std a target that adds its standard library
+#                       (`targets.<triple>.toolchain.std`), planned here:
+#                       its plans are built here without the standard
+#                       library, name the units' added toolchain in target
+#                       units only, and their host units are the native
+#                       plans'
 #
 # `compare` is for tests/planning/run.sh (`nix run .#test-planning-system`),
 # which plans the same repositories on aarch64-linux itself (binfmt or a
@@ -385,9 +391,74 @@ let
         )}
         touch $out
       '';
+
+  targetStdCheck =
+    let
+      other = "x86_64-unknown-linux-gnu";
+      r = repoFor units "same-triple" [
+        {
+          planning.pkgs = pkgs;
+          workspaces.main.targets = {
+            ${unitTriple} = { };
+            ${other} = { };
+          };
+          targets = lib.genAttrs [ unitTriple other ] (_: {
+            env.BB_MARKER = "target-only";
+            rustflags = [
+              "--cfg"
+              "bb_marker_flag"
+            ];
+          });
+        }
+        { targets.${other}.toolchain.std = units.pkgsCross.gnu64.buildPackages.rustc.unwrapped; }
+      ];
+      inst = t: r.workspaces.main.internal.instances.${t}.default;
+      hostDrvs =
+        t:
+        lib.concatMapAttrs (
+          kind: plan:
+          let
+            p = builtins.fromJSON (builtins.readFile "${plan}/plan.json");
+          in
+          lib.mapAttrs' (
+            id: _: lib.nameValuePair (inst t).units.${kind}.${id}.name (inst t).units.${kind}.${id}.drvPath
+          ) (lib.filterAttrs (_: u: u.platform == "host" && (u.kind == "compile" || u.kind == "run")) p.units)
+        ) (removeAttrs (inst t).plans [ "doc" ]);
+      plans = lib.attrValues (removeAttrs (inst other).plans [ "doc" ]);
+      texts = map (p: builtins.readFile "${p}/plan.json") plans;
+      units' = lib.concatMap (t: lib.attrValues (builtins.fromJSON t).units) texts;
+      named = lib.unique (lib.concatMap storePathsIn texts);
+      planningToolchain = toolchainPaths "same-triple" pkgs;
+      std = lib.filter (lib.hasSuffix "-std") named;
+      withStd =
+        platform:
+        lib.filter (
+          u:
+          u.platform == platform
+          && lib.any (lib.hasInfix "-std/") (lib.concatMap (lib.filter builtins.isString) [ u.program ])
+        ) units';
+    in
+    assert lib.assertMsg (lib.all (
+      p: p.system == planningSystem
+    ) plans) "planning-target-std: a plan is not built on ${planningSystem}";
+    assert lib.assertMsg
+      (
+        lib.intersectLists named planningToolchain == [ ]
+        && lib.all (n: !(lib.hasInfix pkgs.stdenv.hostPlatform.system n)) std
+      )
+      "planning-target-std: the plans name the planning toolchain: ${toString (lib.intersectLists named planningToolchain)}";
+    assert lib.assertMsg (
+      std != [ ] && withStd "target" != [ ] && withStd "host" == [ ]
+    ) "planning-target-std: the added toolchain is not named by target units only (${toString std})";
+    assert lib.assertMsg (
+      hostDrvs other == lib.filterAttrs (n: _: hostDrvs other ? ${n}) (hostDrvs unitTriple)
+      && hostDrvs other != { }
+    ) "planning-target-std: host units differ from the native plans'";
+    pkgs.writeText "planning-target-std" "${toString (lib.attrNames (hostDrvs other))}\n";
 in
 {
   planning-elsewhere = elsewhereCheck;
+  planning-target-std = targetStdCheck;
   planning-default = defaultCheck;
   planning-errors = errorsCheck;
   planning-toolchain-check = toolchainCheckCheck;

@@ -28,6 +28,8 @@
 #   repo.checks."<ws>/planning-toolchain"                 with a planning
 #                                                         toolchain of its own:
 #                                                         it is the workspace's
+#   repo.checks."<ws>/<triple>/planning-toolchain"        the same, for a
+#                                                         target's own toolchain
 #   repo.apps."<ws>/<triple>/<pkg>/test-<name>"           every test app, flake app shape
 #   repo.sources.<crate> / ."<crate>@<version>"           fetched crate sources
 #   repo.explainSharing { a; b; package; }                why units differ (lib/explain-sharing.nix)
@@ -47,6 +49,8 @@
 #                                                      paths (also per variant)
 #   repo.workspaces.<ws>.target.<triple>.spec          the resolved target spec
 #   repo.workspaces.<ws>.target.<triple>.traits        the target's traits
+#   repo.workspaces.<ws>.target.<triple>.toolchain     its plans' toolchain
+#                                                      (rustc, cargo, clippy)
 #
 # A product (`packages.<pkg>`) is the package's build-plan roots (bins,
 # cdylibs, dylibs and staticlibs) passed through the target's post-link
@@ -840,7 +844,7 @@ let
       unchosen = rule ? choose && first.options.preset.highestPrio >= 1500 && first.config.linker == null;
     in
     {
-      inherit (e) config options;
+      inherit (e) config options toolchain;
       present =
         if unchosen then
           throw "breakbulk: targets.\"${triple}\" (workspace ${wsName}) has no preset and no linker, and ${triple} has no default preset: set `targets.\"${triple}\".preset` to ${rule.choose}; or `preset = null` to build with the toolchain as Cargo finds it"
@@ -886,6 +890,14 @@ let
       t = targetCfgOf wsName triple;
     in
     if t == null then default else t.${field};
+  # The toolchain of a workspace's plans for a triple
+  # (lib/target-toolchain.nix): the plan's (`rustc`, `cargo`, `clippy`,
+  # `planning`, `facts`), the host units' (`host`), and whether it is the
+  # target's own (`own`).
+  toolchainOf = wsName: triple: targetSpecs.${wsName}.${triple}.toolchain;
+  # The record mkWorkspace and the dev shell take.
+  unitToolchain = tc: { inherit (tc) rustc cargo clippy; };
+
   # The target's traits (lib/target-traits.nix): the triple's built-in ones
   # with `targets.<triple>.traits` (repository-wide and the workspace's)
   # merged over them. Every platform-dependent decision below reads these.
@@ -965,14 +977,17 @@ let
     tools.wasmBindgen = wasmBindgenOf wsName;
     lock = locks.${wsName};
   };
-  # The workspace's host spec (`workspaces.<ws>.host`).
+  # The workspace's host spec (`workspaces.<ws>.host`) in its plans for a
+  # triple: their host units' linker is chosen for the rustc that builds
+  # them.
   hostOf =
-    wsName:
+    wsName: triple:
     let
       h = cfg.workspaces.${wsName}.host;
+      tc = toolchainOf wsName triple;
     in
     {
-      linker = "${h.linker}";
+      linker = "${if tc.own then h.linkerFor tc.host.facts else h.linker}";
       env = envSpecsOf h.envSeparators [ h.env ];
       inherit (h) stdenv testSystem;
       runner = runnerOf nativeTriple h.runner;
@@ -981,7 +996,7 @@ let
     wsName: triple:
     let
       t = targetCfgOf wsName triple;
-      h = hostOf wsName;
+      h = hostOf wsName triple;
       str = v: if v == null then null else "${v}";
       linker = if t == null then null else str t.linker;
       rustflags = if t == null then [ ] else t.rustflags;
@@ -1238,6 +1253,7 @@ let
       tsel = testSelOf wsName v;
       bsel = benchSelOf wsName v;
       s = specFor wsName triple;
+      tc = toolchainOf wsName triple;
       # Target units only: host units' products are not shipped.
       debugEnv = products.targetUnitEnv (stageSetArgs wsName triple);
       psel = productSelOf wsName v;
@@ -1263,13 +1279,13 @@ let
         planning = {
           pkgs = planningPkgs;
           tools = planningTools;
-          toolchain = { inherit (ws.toolchain.planning) rustc cargo clippy; };
+          toolchain = unitToolchain tc.planning;
         };
         path = ws.path;
-        toolchain = {
-          inherit (ws.toolchain) rustc cargo clippy;
-          inherit (ws.toolchain.facts) capabilities;
+        toolchain = unitToolchain tc // {
+          inherit (tc.facts) capabilities;
         };
+        hostToolchain = unitToolchain tc.host;
         target = triple;
         inherit (targetSpecs.${wsName}.${triple}.config) rustcTarget;
         inherit (v)
@@ -1298,12 +1314,14 @@ let
         inherit nixFeatures;
         inherit (v)
           mode
-          rustcWrapper
-          rustcWorkspaceWrapper
           wrapperEnv
           wrapperConfig
           sideFiles
           ;
+        # A wrapper may be a function of the plan's toolchain (clippy's
+        # driver is the one built for the plan's rustc).
+        rustcWrapper = wrapperFor tc v.rustcWrapper;
+        rustcWorkspaceWrapper = wrapperFor tc v.rustcWorkspaceWrapper;
         variantOption = "workspaces.${wsName}.variants.${vName}";
         bench = bsel != false;
         docsNoDeps = v.docs.noDeps;
@@ -1317,7 +1335,7 @@ let
         # target's (the native one's included).
         hostTest =
           let
-            h = hostOf wsName;
+            h = hostOf wsName triple;
           in
           {
             triple = nativeTriple;
@@ -1386,6 +1404,17 @@ let
           ) ws.members;
       }
     );
+
+  # A variant's wrapper option: a store path's string, or a function of
+  # the plan's toolchain.
+  wrapperFor =
+    tc: w:
+    if lib.isFunction w then
+      w {
+        toolchain = unitToolchain tc;
+      }
+    else
+      w;
 
   selectPkgs =
     sel: attrs: if sel == null then attrs else lib.filterAttrs (n: _: lib.elem n sel) attrs;
@@ -1488,6 +1517,9 @@ let
           # The target's traits (lib/target-traits.nix), as every decision
           # for it reads them.
           traits = traitsOf wsName triple;
+          # What its plans build with (`targets.<triple>.toolchain`, with
+          # `std` added), for wiring the same programs elsewhere.
+          toolchain = unitToolchain (toolchainOf wsName triple);
         }
       ) instances;
     in
@@ -1521,7 +1553,9 @@ let
         {
           inherit pkgs nativeTriple;
           name = wsName;
-          inherit (ws) toolchain;
+          # The shell target's: its `cargo build` builds for it.
+          toolchain =
+            if ws.devShell.target == null then ws.toolchain else toolchainOf wsName ws.devShell.target;
           target = ws.devShell.target;
           rustcTarget =
             if ws.devShell.target == null then
@@ -1681,6 +1715,24 @@ let
           option = "workspaces.${wsName}.toolchain.planning";
         };
       }
+      # A target's own toolchain, as it is given (before `std`).
+      // lib.concatMapAttrs (
+        triple: _:
+        let
+          t = (toolchainOf wsName triple).host;
+        in
+        lib.optionalAttrs
+          ((toolchainOf wsName triple).own && (t.planning.rustc != t.rustc || t.planning.cargo != t.cargo))
+          {
+            "${wsName}/${triple}/planning-toolchain" = planningLib.toolchainCheck {
+              inherit pkgs planningPkgs;
+              toolchain = t;
+              planning = t.planning;
+              name = "${wsName}-${triple}-planning-toolchain";
+              option = "targets.${triple}.toolchain.planning";
+            };
+          }
+      ) (lib.genAttrs (plannedTriples ws) (_: null))
     ) cfg.workspaces;
   checks =
     let
@@ -1819,12 +1871,21 @@ let
   # `build.target`. A dev shell reads its Cargo env when it starts, not at
   # evaluation. A preset given a rustc other than its workspace's is not
   # counted: it checks its probes against no record.
-  importsInDynamicMode = ws: toolchainFacts.mayProbe { inherit (ws.toolchain) rustc cargo; };
+  importsInDynamicMode =
+    wsName: ws:
+    toolchainFacts.mayProbe { inherit (ws.toolchain) rustc cargo; }
+    || lib.any (
+      triple:
+      let
+        t = (toolchainOf wsName triple).host;
+      in
+      toolchainFacts.mayProbe { inherit (t) rustc cargo; }
+    ) (plannedTriples ws);
   nixFeatures = {
     dynamicDerivations = cfg.mode == "dynamic";
     caDerivations = cfg.ca || cfg.mode == "dynamic";
     importFromDerivation =
-      cfg.mode == "ifd" || lib.any importsInDynamicMode (lib.attrValues cfg.workspaces);
+      cfg.mode == "ifd" || lib.any lib.id (lib.mapAttrsToList importsInDynamicMode cfg.workspaces);
   };
   guard =
     x: if failedAssertions == [ ] then warned x else throw (lib.concatStringsSep "\n" failedAssertions);

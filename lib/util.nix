@@ -41,7 +41,9 @@ rec {
     breakbulkPresets = "the presets, for the target spec's default preset";
     projectBuildTarget = "the project's `build.target`";
     targetsDefaultTarget = "the default of `targets.<triple>.defaultTarget`";
-    toolchain = "a target spec's workspace toolchain";
+    toolchain = "a target spec's toolchain, with its facts";
+    workspaceToolchain = "a target spec's workspace toolchain";
+    breakbulkPlanningPkgs = "a target spec's planning package set";
     workspace = "a target spec's workspace";
     name = "a target spec's triple";
     package = "package settings' lockfile entry";

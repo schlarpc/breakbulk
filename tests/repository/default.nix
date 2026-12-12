@@ -866,11 +866,13 @@ let
       (oneWs ".")
       { targets.${native}.debugInfo = debugInfo; }
     ];
-  # Host unit derivation name -> .drv path, both plans.
-  hostDrvs =
-    repo:
+  # Host unit derivation name -> .drv path, both plans of a triple's
+  # default variant.
+  hostDrvs = hostDrvsAt native;
+  hostDrvsAt =
+    triple: repo:
     let
-      i = inst repo;
+      i = repo.workspaces.main.internal.instances.${triple}.default;
     in
     lib.listToAttrs (
       lib.concatMap
@@ -897,10 +899,111 @@ let
           "test"
         ]
     );
+
+  # --- a toolchain per target ------------------------------------------------
+
+  # The same-triple fixture (build scripts, a proc macro, a dependency
+  # built for both platforms) for the native triple, with nixpkgs' rustc,
+  # and for aarch64 with `toolchain` as the target's.
+  a64 = "aarch64-unknown-linux-gnu";
+  targetToolchainRepo =
+    toolchain:
+    mkRepo (fixtures + "/same-triple") [
+      (oneWs ".")
+      {
+        workspaces.main.targets = {
+          ${native} = { };
+          ${a64} = { };
+        };
+        targets = lib.genAttrs [ native a64 ] (_: {
+          env.BB_MARKER = "target-only";
+          rustflags = [
+            "--cfg"
+            "bb_marker_flag"
+          ];
+        });
+      }
+      { targets.${a64}.toolchain = toolchain; }
+    ];
+  # nixpkgs' aarch64 standard library, built by this nixpkgs' rustc.
+  targetStd = targetToolchainRepo {
+    std = pkgs.pkgsCross.aarch64-multiplatform.buildPackages.rustc.unwrapped;
+  };
+  # rust-overlay's 1.99 with aarch64's standard library, a rustc of its own.
+  targetOwnRust = pkgs.rust-bin.stable."1.99.0".minimal.override { targets = [ a64 ]; };
+  targetOwn = targetToolchainRepo {
+    rustc = targetOwnRust;
+    cargo = targetOwnRust;
+  };
+  # rust-overlay's 1.99 with rust-src for the workspace, and the same
+  # release's aarch64 standard library added.
+  overlayRust = pkgs.rust-bin.stable."1.99.0".minimal.override { extensions = [ "rust-src" ]; };
+  targetStdOverlayRepo = mkRepo (fixtures + "/same-triple") [
+    (oneWs ".")
+    {
+      workspaces.main.toolchain = {
+        rustc = overlayRust;
+        cargo = overlayRust;
+      };
+      workspaces.main.targets = {
+        ${native} = { };
+        ${a64} = { };
+      };
+      targets = lib.genAttrs [ native a64 ] (_: {
+        env.BB_MARKER = "target-only";
+        rustflags = [
+          "--cfg"
+          "bb_marker_flag"
+        ];
+      });
+    }
+    { targets.${a64}.toolchain.std = targetOwnRust; }
+  ];
+  # The linkers of a plan's host compiles.
+  hostLinkers =
+    repo: triple:
+    let
+      plan = builtins.fromJSON (
+        builtins.unsafeDiscardStringContext (
+          builtins.readFile "${
+            repo.workspaces.main.internal.instances.${triple}.default.plans.build
+          }/plan.json"
+        )
+      );
+    in
+    lib.unique (
+      lib.concatMap (u: lib.filter (a: builtins.isString a && lib.hasPrefix "linker=" a) u.args) (
+        lib.filter (u: u.platform == "host" && u.kind == "compile") (lib.attrValues plan.units)
+      )
+    );
+  # What a target-toolchain check builds: the aarch64 product, run with
+  # the target's runner (qemu-user here), and the aarch64 checks (test
+  # runs included).
+  targetToolchainRun =
+    name: repo: report:
+    let
+      t = repo.workspaces.main.target.${a64};
+    in
+    pkgs.runCommand name
+      {
+        inherit report;
+        app = t.packages.app;
+        checks = repo.checks."main/${a64}";
+      }
+      ''
+        ${lib.escapeShellArgs t.runner} $app/bin/app > out
+        grep -q 'marker=target-only shared=target shared-in-build-script=host' out
+        mkdir $out
+        cp out $out/app-output
+        printf '%s\n' "$report" > $out/report
+      '';
 in
 {
   repos = {
     inherit
+      targetStd
+      targetOwn
+      targetStdOverlayRepo
       multiWs
       outside
       ownView
@@ -954,6 +1057,147 @@ in
       differ == [ ]
     ) "host-units-shared: host units differ between split and keep: ${toString differ}";
     evalCheck "host-units-shared" "host units: ${toString names}";
+
+  # A target that adds its standard library to the workspace's rustc
+  # (nixpkgs', which has the build machine's only): the aarch64 plans name
+  # the added toolchain in their target units only, and their host units
+  # are the native plans' derivations; the product runs under the target's
+  # runner and the target's checks pass.
+  target-toolchain-std =
+    let
+      native' = hostDrvsAt native targetStd;
+      cross = hostDrvsAt a64 targetStd;
+      names = lib.attrNames cross;
+      differ = lib.attrNames (lib.filterAttrs (n: d: native'.${n} or null != d) cross);
+      tc = targetStd.workspaces.main.internal.instances.${a64}.default;
+      planText =
+        kind: builtins.unsafeDiscardStringContext (builtins.readFile "${tc.plans.${kind}}/plan.json");
+      plan = builtins.fromJSON (planText "build");
+      added =
+        lib.head
+          (lib.head (
+            lib.attrValues (lib.filterAttrs (_: u: u.platform == "target" && u.kind == "compile") plan.units)
+          )).program;
+      unitsWith =
+        platform: needle:
+        lib.attrNames (
+          lib.filterAttrs (_: u: u.platform == platform && lib.hasInfix needle (builtins.toJSON u)) plan.units
+        );
+      workspaceRustc = builtins.unsafeDiscardStringContext "${pkgs.rustc}";
+    in
+    assert lib.assertMsg
+      (lib.any (lib.hasSuffix "-build-script-host") names && lib.any (lib.hasPrefix "pm-") names)
+      "target-toolchain-std: expected build scripts and the proc macro among host units: ${toString names}";
+    assert lib.assertMsg (
+      differ == [ ]
+    ) "target-toolchain-std: host units differ from the native plan's: ${toString differ}";
+    assert lib.assertMsg (lib.hasSuffix "-std/bin/rustc" added)
+      "target-toolchain-std: a target unit's rustc is ${added}, not the added toolchain";
+    assert lib.assertMsg (unitsWith "host" "-std/" == [ ])
+      "target-toolchain-std: host units name the added toolchain: ${toString (unitsWith "host" "-std/")}";
+    assert lib.assertMsg (
+      unitsWith "host" workspaceRustc != [ ]
+    ) "target-toolchain-std: no host unit names the workspace's rustc";
+    assert lib.assertMsg (
+      hostLinkers targetStd a64 == hostLinkers targetStd native
+    ) "target-toolchain-std: the host linker differs from the native plan's";
+    targetToolchainRun "target-toolchain-std" targetStd "host units shared: ${toString names}";
+
+  # A target with a rustc of its own (rust-overlay's, beside nixpkgs' for
+  # the workspace): every unit of its plans builds with it, so its host
+  # units are its own, of the same names; the product runs.
+  target-toolchain-own =
+    let
+      native' = hostDrvsAt native targetOwn;
+      cross = hostDrvsAt a64 targetOwn;
+      shared = lib.attrNames (lib.filterAttrs (n: d: native'.${n} or null == d) cross);
+      ownRustc = builtins.unsafeDiscardStringContext "${targetOwnRust}";
+      tc = targetOwn.workspaces.main.internal.instances.${a64}.default;
+      plan = builtins.fromJSON (
+        builtins.unsafeDiscardStringContext (builtins.readFile "${tc.plans.build}/plan.json")
+      );
+      hostWithout = lib.attrNames (
+        lib.filterAttrs (
+          _: u: u.platform == "host" && u.kind == "compile" && !(lib.hasInfix ownRustc (builtins.toJSON u))
+        ) plan.units
+      );
+    in
+    assert lib.assertMsg (lib.attrNames cross == lib.attrNames native')
+      "target-toolchain-own: host units differ by name: ${toString (lib.attrNames cross)} vs ${toString (lib.attrNames native')}";
+    assert lib.assertMsg (shared == [ ])
+      "target-toolchain-own: host units shared with the native plan's, of another rustc: ${toString shared}";
+    assert lib.assertMsg (
+      hostWithout == [ ]
+    ) "target-toolchain-own: host compiles without the target's rustc: ${toString hostWithout}";
+    # rust-lang's 1.99 links the build machine's triple with its bundled
+    # lld, nixpkgs' with the C compiler's default: each plan's host
+    # linker follows its rustc.
+    assert lib.assertMsg
+      (
+        map (lib.hasSuffix "/cc-lld") (hostLinkers targetOwn a64) == [ true ]
+        && map (lib.hasSuffix "/cc-default") (hostLinkers targetOwn native) == [ true ]
+      )
+      "target-toolchain-own: host linkers ${toString (hostLinkers targetOwn a64)} (aarch64), ${toString (hostLinkers targetOwn native)} (native)";
+    targetToolchainRun "target-toolchain-own" targetOwn
+      "host units its own: ${toString (lib.attrNames cross)}";
+
+  # The same on rust-overlay's toolchain with rust-src and the same
+  # release's aarch64 standard library (from its toolchain with the
+  # target): the host units are the native plan's, and their rust-src
+  # remap names the workspace's sysroot (`remap.hostRustSrc`), the target
+  # units' the added toolchain's.
+  target-toolchain-std-overlay =
+    let
+      repo = targetStdOverlayRepo;
+      native' = hostDrvsAt native repo;
+      cross = hostDrvsAt a64 repo;
+      differ = lib.attrNames (lib.filterAttrs (n: d: native'.${n} or null != d) cross);
+      planOf =
+        t:
+        builtins.fromJSON (
+          builtins.unsafeDiscardStringContext (
+            builtins.readFile "${repo.workspaces.main.internal.instances.${t}.default.plans.build}/plan.json"
+          )
+        );
+      cr = (planOf a64).remap;
+      nr = (planOf native).remap;
+    in
+    assert lib.assertMsg (
+      cross != { } && differ == [ ]
+    ) "target-toolchain-std-overlay: host units differ from the native plan's: ${toString differ}";
+    assert lib.assertMsg
+      (cr ? rustSrc && cr ? hostRustSrc && cr.hostRustSrc == nr.rustSrc && cr.rustSrc != nr.rustSrc)
+      "target-toolchain-std-overlay: remaps ${builtins.toJSON cr} (aarch64), ${builtins.toJSON nr} (native)";
+    # The dev shell of the aarch64 target has the added toolchain, first
+    # on PATH (before cargo's package, which has a rustc too); the
+    # native one the workspace's.
+    assert lib.assertMsg (
+      let
+        shellRustc =
+          target:
+          (lib.head
+            (mkRepo (fixtures + "/same-triple") [
+              (oneWs ".")
+              { workspaces.main.devShell.target = target; }
+              { targets.${a64}.toolchain.std = targetOwnRust; }
+              {
+                workspaces.main = {
+                  toolchain = {
+                    rustc = overlayRust;
+                    cargo = overlayRust;
+                  };
+                  targets = {
+                    ${native} = { };
+                    ${a64} = { };
+                  };
+                };
+              }
+            ]).workspaces.main.devShell.nativeBuildInputs
+          ).name;
+      in
+      lib.hasSuffix "-std" (shellRustc a64) && shellRustc native == overlayRust.name
+    ) "target-toolchain-std-overlay: the dev shells' rustc";
+    evalCheck "target-toolchain-std-overlay" "host units shared: ${toString (lib.attrNames cross)}";
 
   # Check groups over the three workspaces: every proper prefix of a check
   # name holds exactly the checks under it, `all` every check, and

@@ -229,6 +229,10 @@ pkgs:
   # The package set, breakbulk's tools and the toolchain planning runs
   # with (lib/planning.nix); the units' own by default.
   planning ? { },
+  # The toolchain of the host units (`{ rustc; cargo; clippy; }`), when
+  # `toolchain` adds a standard library to it (lib/target-toolchain.nix):
+  # the plan names it in their place.
+  hostToolchain ? toolchain,
 }:
 let
   wsDir = util.normalizeRel path;
@@ -682,6 +686,7 @@ let
       p = planningLib.forPlan {
         inherit pkgs planningPkgs toolchain;
         planning = planningToolchain;
+        host = hostToolchain;
         rustcWrapper = if c.wrappers then rustcWrapper else null;
         rustcWorkspaceWrapper = if c.wrappers then rustcWorkspaceWrapper else null;
         variantOption = if variantOption != null then variantOption else "the variant";
@@ -695,7 +700,7 @@ let
       dylibPath = buildDylibPath;
       vendor = vendored;
       tools = planningTools;
-      inherit (p) host storePaths;
+      inherit (p) host storePaths hostStorePaths;
       inherit
         mode
         kind
@@ -759,32 +764,49 @@ let
     name = target;
   };
 
-  unitTools = {
-    rustc = toolchain.rustc;
-    # The sysroot, which Cargo puts on build scripts' library path.
-    rustc-sysroot = toolchain.rustc.unwrapped or toolchain.rustc;
-    cargo = toolchain.cargo;
-    breakbulk-unit = "${tools.breakbulk-unit}/bin/breakbulk-unit";
-    breakbulk-doctest = "${tools.breakbulk-doctest}/bin/breakbulk-doctest";
-    breakbulk-docs = "${tools.breakbulk-docs}/bin/breakbulk-docs";
-    shell = "${pkgs.bash}/bin/bash";
-  }
-  # rust-overlay toolchains are symlinkJoins of components; Cargo records
-  # its own resolved path (`CARGO`), which lies in a component.
-  // lib.listToAttrs (
-    lib.imap0 (i: p: lib.nameValuePair "toolchain-component-${toString i}" p) (
-      lib.unique ((toolchain.rustc.paths or [ ]) ++ (toolchain.cargo.paths or [ ]))
+  # The toolchain's packages whose store paths a plan can name: rustc, its
+  # sysroot (which Cargo puts on build scripts' library path), cargo, and
+  # a rust-overlay toolchain's components (it is a symlinkJoin of them, and
+  # Cargo records its own resolved path, `CARGO`, which lies in one).
+  toolchainTools =
+    prefix: tc:
+    {
+      "${prefix}rustc" = tc.rustc;
+      "${prefix}rustc-sysroot" = tc.rustc.unwrapped or tc.rustc;
+      "${prefix}cargo" = tc.cargo;
+    }
+    // lib.listToAttrs (
+      lib.imap0 (i: p: lib.nameValuePair "${prefix}toolchain-component-${toString i}" p) (
+        lib.unique ((tc.rustc.paths or [ ]) ++ (tc.cargo.paths or [ ]))
+      )
+    );
+  hostDiffers = lib.any (n: hostToolchain.${n} != toolchain.${n}) [
+    "rustc"
+    "cargo"
+  ];
+  unitTools =
+    toolchainTools "" toolchain
+    # A path both toolchains have keeps its one name.
+    // lib.optionalAttrs hostDiffers (
+      lib.filterAttrs (
+        _: p: !(lib.elem "${p}" (map (q: "${q}") (lib.attrValues (toolchainTools "" toolchain))))
+      ) (toolchainTools "host-" hostToolchain)
     )
-  )
-  // specTools
-  // lib.optionalAttrs (rustcTargetArg.storePath != null) {
-    rustc-target-spec = rustcTargetArg.storePath;
-  }
-  // cargoConfigTools
-  // lib.optionalAttrs (rustcWrapper != null) { rustc-wrapper = "${rustcWrapper}"; }
-  // lib.optionalAttrs (rustcWorkspaceWrapper != null) {
-    rustc-workspace-wrapper = "${rustcWorkspaceWrapper}";
-  };
+    // {
+      breakbulk-unit = "${tools.breakbulk-unit}/bin/breakbulk-unit";
+      breakbulk-doctest = "${tools.breakbulk-doctest}/bin/breakbulk-doctest";
+      breakbulk-docs = "${tools.breakbulk-docs}/bin/breakbulk-docs";
+      shell = "${pkgs.bash}/bin/bash";
+    }
+    // specTools
+    // lib.optionalAttrs (rustcTargetArg.storePath != null) {
+      rustc-target-spec = rustcTargetArg.storePath;
+    }
+    // cargoConfigTools
+    // lib.optionalAttrs (rustcWrapper != null) { rustc-wrapper = "${rustcWrapper}"; }
+    // lib.optionalAttrs (rustcWorkspaceWrapper != null) {
+      rustc-workspace-wrapper = "${rustcWorkspaceWrapper}";
+    };
 
   # Test runs also get breakbulk-hints, for their hints after a failure.
   # Not in `unitTools`, which instantiation reads: a breakbulk-hints change
@@ -799,13 +821,7 @@ let
   # rust-overlay toolchain's components, rust-src among them), which no
   # product should reference: products' noSourceReferences looks for them.
   toolchainPaths = lib.unique (
-    [
-      toolchain.rustc
-      (toolchain.rustc.unwrapped or toolchain.rustc)
-      toolchain.cargo
-    ]
-    ++ (toolchain.rustc.paths or [ ])
-    ++ (toolchain.cargo.paths or [ ])
+    lib.attrValues (toolchainTools "" toolchain) ++ lib.attrValues (toolchainTools "" hostToolchain)
   );
 
   isDynamic = delivery == "dynamic";

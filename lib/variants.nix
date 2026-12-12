@@ -439,14 +439,14 @@ let
       args ? [ ],
       variant ? { },
     }:
-    { config, ... }:
     {
       _file = "breakbulk.variants.clippy";
       config.variants.${name} = _: {
         imports = [ variant ];
         config = {
           mode = "check";
-          rustcWorkspaceWrapper = "${config.toolchain.clippy}/bin/clippy-driver";
+          # Each target's plans have their toolchain's clippy-driver.
+          rustcWorkspaceWrapper = { toolchain }: "${toolchain.clippy}/bin/clippy-driver";
           wrapperEnv = lib.optionalAttrs (args != [ ]) {
             CLIPPY_ARGS = lib.concatMapStrings (a: "${a}__CLIPPY_HACKERY__") args;
           };

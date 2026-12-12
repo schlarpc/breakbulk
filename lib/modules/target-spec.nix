@@ -2,8 +2,9 @@
 # Repository-wide definitions (`targets.<triple>`) and a workspace's own
 # (`workspaces.<ws>.targets.<triple>`) are both modules of this kind;
 # `breakbulk.evalTargetSpec` evaluates them together once per (workspace,
-# target), with `name` the triple and `toolchain` the workspace's
-# toolchain, then again with the `preset` they chose imported (see
+# target), with `name` the triple, `workspaceToolchain` the workspace's
+# toolchain and `toolchain` the target's (its `toolchain` option, resolved),
+# then again with the `preset` they chose imported (see
 # lib/modules/targets.nix for how the fields reach units).
 {
   lib,
@@ -12,10 +13,13 @@
   pkgs,
   breakbulk,
   breakbulkPresets,
+  workspaceToolchain,
+  breakbulkPlanningPkgs,
   ...
 }:
 let
   inherit (lib) types mkOption;
+  inherit (import ./toolchain.nix { inherit lib; }) toolchainType;
 
   targetTraits = import ../target-traits.nix { inherit lib; };
   util = import ../util.nix { inherit lib; };
@@ -30,6 +34,41 @@ let
 in
 {
   options = {
+    toolchain = mkOption {
+      type = toolchainType {
+        inherit pkgs;
+        planningPkgs = breakbulkPlanningPkgs;
+        forTarget = true;
+        base = workspaceToolchain;
+        option = "targets.${name}.toolchain";
+      };
+      default = { };
+      example = lib.literalExpression ''
+        # nixpkgs' rustc, with the standard library nixpkgs builds with it
+        # for its aarch64 cross toolchain.
+        { std = pkgsCross.aarch64-multiplatform.buildPackages.rustc.unwrapped; }
+      '';
+      description = ''
+        The toolchain this target's plans build with. By default the
+        workspace's ([`workspaces.<ws>.toolchain`](workspaces.md#workspacesnametoolchain)),
+        whose rustc may lack the target's standard library: `std` adds
+        it. Cargo runs one rustc for a plan's host units (build scripts,
+        proc macros and their dependencies) and its target units, so:
+
+        - With `std` alone, the target units build with the workspace's
+          rustc and the added standard library, and the host units with
+          the workspace's rustc as it is: they are the same derivations as
+          in the workspace's other plans.
+        - With a `rustc` of its own, the target's plans build every unit
+          with it, host units included, which are then this target's
+          own. Their linker is chosen for this rustc
+          ([`workspaces.<ws>.host.linker`](workspaces.md#workspacesnamehostlinker)).
+
+        Presets pick tools for this toolchain (its `facts`), so a preset
+        sets none of it. The dev shell has the toolchain of
+        [`devShell.target`](workspaces.md#workspacesnamedevshelltarget).
+      '';
+    };
     preset = mkOption {
       type = types.nullOr types.deferredModule;
       # A target whose preset needs no options gets it unless another
@@ -69,7 +108,7 @@ in
         such as `breakbulk.presets.windows { inherit sdk; }`, or a module
         of your own). It is evaluated once per workspace that builds this
         triple, with the module arguments `pkgs`, `name` (the triple) and
-        `toolchain` (the workspace's), and reads the target's other
+        `toolchain` (the target's `toolchain`, with its facts), and reads the target's other
         options (`config.traits`, `config.linkerKind`, …). The built-in
         presets set their fields with `lib.mkDefault` (lists
         concatenate; use `lib.mkForce` to replace one), so fields set

@@ -472,6 +472,10 @@ let
     result-names = repository.resultNamesFixed;
     snapshots = repository.snapshots;
     pkgid-short = repository.pkgidShort;
+    # A target's toolchain: nixpkgs' rustc with aarch64's standard library
+    # added, and rust-overlay's as a target's own.
+    target-toolchain-std = repository.targetStd;
+    target-toolchain-own = repository.targetOwn;
     # With the setting its hint names.
     env-repository-path = repository.envRepoPathFixed;
     optional-dependency = repository.optionalDep;

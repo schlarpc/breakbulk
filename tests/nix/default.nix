@@ -536,7 +536,7 @@ let
         spec = expr ''(bb.evalTargetSpec { inherit pkgs; triple = "x86_64-unknown-linux-gnu"; specialArgs.name = "t"; }).config.preset'';
       };
       want = {
-        toolchain = "error: breakbulk: mkRepository: specialArgs.toolchain has the name of breakbulk's module argument `toolchain` (a target spec's workspace toolchain). breakbulk passes these itself; give yours another name.";
+        toolchain = "error: breakbulk: mkRepository: specialArgs.toolchain has the name of breakbulk's module argument `toolchain` (a target spec's toolchain, with its facts). breakbulk passes these itself; give yours another name.";
         two = "error: breakbulk: mkRepository: specialArgs.package has the name of breakbulk's module argument `package` (package settings' lockfile entry); specialArgs.root has the name of breakbulk's module argument `root` (the repository root).";
         spec = "error: breakbulk: evalTargetSpec: specialArgs.name has the name of breakbulk's module argument `name` (a target spec's triple).";
       };

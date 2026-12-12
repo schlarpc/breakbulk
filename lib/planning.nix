@@ -12,7 +12,8 @@
 #   planning.elsewhere { pkgs; planningPkgs; }      planning runs on another system
 #   planning.toolchainDefault { … name; }           `toolchain.planning.<name>`'s default
 #   planning.forPlan { … }                          what mkPlan gets: host, store
-#                                                   paths, wrappers for the planning machine
+#                                                   paths (the host units' too),
+#                                                   wrappers for the planning machine
 #   planning.toolchainCheck { … }                   the check that both toolchains are one
 {
   lib,
@@ -68,6 +69,10 @@ let
       planning,
       # Further packages, by name (`clippy`), when a wrapper names them.
       extra ? [ ],
+      # Whether each pair must be one package built for two systems; not
+      # for the host units' toolchain, which the plan's adds a standard
+      # library to under another name.
+      sameNames ? true,
     }:
     let
       units = packagesOf toolchain ++ map (n: toolchain.${n}) extra;
@@ -80,7 +85,7 @@ let
           ];
       pair =
         u: p:
-        if nameOf u != asUnits (nameOf p) then
+        if sameNames && nameOf u != asUnits (nameOf p) then
           throw "breakbulk: the planning toolchain does not match the workspace's: ${nameOf p} (${util.devirtualizeAndDiscard "${p}"}) stands where the workspace's toolchain has ${nameOf u}; set workspaces.<ws>.toolchain.planning to the same toolchain built for the planning system"
         else
           {
@@ -139,6 +144,10 @@ in
       planningPkgs,
       toolchain,
       planning,
+      # The toolchain of the plan's host units, when not `toolchain`
+      # (lib/target-toolchain.nix: `toolchain` adds a standard library to
+      # it): `hostStorePaths` gives each planning path its build.
+      host ? toolchain,
       rustcWrapper ? null,
       rustcWorkspaceWrapper ? null,
       variantOption ? "the variant",
@@ -170,6 +179,25 @@ in
         ++ extraPaths;
       plain = s: util.devirtualizeAndDiscard s;
       differing = lib.filter (p: plain p.unit != plain p.planning) pairs;
+      hostPairs =
+        lib.optionals
+          (lib.any (n: toolchain.${n} != host.${n}) [
+            "rustc"
+            "cargo"
+            "clippy"
+          ])
+          (
+            lib.filter (p: plain p.unit != plain p.planning) (storePaths {
+              inherit
+                pkgs
+                planningPkgs
+                planning
+                extra
+                ;
+              toolchain = host;
+              sameNames = false;
+            })
+          );
       # On the same system the wrapper keeps its own context: it may name
       # other programs, which run there.
       toPlanning =
@@ -195,6 +223,10 @@ in
         unit = plain p.unit;
         planning = plain p.planning;
       }) differing;
+      hostStorePaths = map (p: {
+        unit = plain p.unit;
+        planning = plain p.planning;
+      }) hostPairs;
     }
     // lib.mapAttrs toPlanning wrappers;
 
