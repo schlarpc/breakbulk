@@ -25,6 +25,17 @@ run's table of [failure hints](#failure-hints)) is under its
 
 Test runs are not units; they belong to [products](../explanation/products.md).
 
+To read a unit's value, give its derivation (a failed build names it)
+to `nix derivation show`:
+
+```sh
+nix derivation show /nix/store/…-itoa-1.0.11-lib.drv \
+  | jq '(.derivations // .)[].env.BREAKBULK_UNIT | fromjson'
+```
+
+`(.derivations // .)` reads both output forms: Nix 2.35 nests the
+derivations under `derivations`, and older versions do not.
+
 ## Environment contract
 
 A unit's environment is built in layers. A later layer's value replaces

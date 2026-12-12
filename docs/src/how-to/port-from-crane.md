@@ -210,6 +210,9 @@ build machine's triple. Other targets are under
 
 ## What differs from crane's output
 
+- **`nix flake check --no-build` fails** in import-from-derivation mode,
+  because evaluation needs the plans, which are built. Use
+  `nix build --dry-run` ([Evaluate without building](ci.md#evaluate-without-building)).
 - **breakbulk always passes `--target`**, also for your own machine's
   triple. crane does not by default. So the project's rustflags
   (`build.rustflags` in `.cargo/config.toml`) do not reach build scripts,

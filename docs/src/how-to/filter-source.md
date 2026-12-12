@@ -211,8 +211,9 @@ packages.web.predictSources = {
   testCompiles = true;     # no macro from another crate gives tests env!("CARGO_MANIFEST_DIR")
   buildScriptRuns = true;  # build scripts declare every file they read
 };
-``` Prediction reads the
-files from the package's widest view, so a library that includes a file
+```
+
+Prediction reads the files from the package's widest view, so a library that includes a file
 under `tests/` builds although `tests/` is not in its own view.
 
 Files a proc macro reads are not found: the compile fails naming the
@@ -324,7 +325,8 @@ whose view no step changes from its package's shares the package's view.
 ### When a unit misses a file
 
 If a unit fails because a file is missing from its view, the hint names
-the step that left it out:
+the step that left it out. Build with `--keep-going` to get every such
+failure in one run, not only the first:
 
 ```text
 hint: `crates/app/docs/a.md` is under `crates/app/docs`, which is left out by `packages.app.sources.noDocs`; if the unit reads it, add it in an entry after that one, or change that entry

@@ -18,6 +18,41 @@ way:
 | `checks.<system>."<ws>/<triple>/variant-<v>"` | one variant's checks |
 | `checks.<system>.<name>` | a group you define in [`checkGroups`](../reference/options/repository.md#checkgroups) |
 
+## Evaluate without building
+
+`nix flake check --no-build` does not work with breakbulk in
+import-from-derivation mode. Evaluation reads the plans, which are
+built, so it fails with `path '…-units.json.drv' is not valid`. To see
+what a build would do, use:
+
+```sh
+nix build --dry-run .#checks.x86_64-linux.all
+```
+
+This builds the plans, which evaluation needs, and lists the units and
+checks it would build.
+
+## Disk space
+
+Every unit is its own store path, and an edit leaves the old outputs
+until the next garbage collection. A large workspace uses a lot of
+space: one product of a 1,100-crate workspace was 3,449 store paths and
+8.9 GB, and a build script that runs a nested `cargo` writes its whole
+target directory (several GB) on each run. Trials that rebuilt a large
+check set many times filled a 296 GB disk in a few hours.
+
+On a CI machine, let Nix collect garbage while it builds. In
+`nix.conf`:
+
+```ini
+min-free = 50G   # when less than this is free, collect garbage…
+max-free = 100G  # …until this much is free
+```
+
+Keep a GC root for the last build you want to keep (for example
+`nix build --out-link result-main .#checks.x86_64-linux.all`), so that
+the next build after a collection only rebuilds what changed.
+
 ## Leave out products you do not ship
 
 By default every package's product is a check, including helper and

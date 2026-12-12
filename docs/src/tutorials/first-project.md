@@ -100,7 +100,8 @@ nix flake check
 ```
 
 `repo.checks` builds every product and runs every test binary, each in its
-own derivation.
+own derivation. When something fails, add `--keep-going`: Nix stops at
+the first failure without it, and reports every failure with it.
 
 To run one test binary on your machine instead, outside the sandbox, use
 its app from `repo.apps`. It is named as its check; arguments after `--`
