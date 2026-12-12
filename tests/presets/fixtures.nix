@@ -1072,7 +1072,9 @@ let
   wasmHostInputsCheck =
     let
       i = wasmHostInputs.workspaces.main.internal.instances.${wasm}.default;
-      macro = lib.filter (u: u.name == "wasm-bindgen-macro-0.2.130-lib") (lib.attrValues i.units.build);
+      macro = lib.filter (u: u.name == "wasm-bindgen-macro-0.2.130-lib-host") (
+        lib.attrValues i.units.build
+      );
       capture = builtins.fromJSON (unitText (lib.head macro));
     in
     assert lib.assertMsg (lib.length macro == 1) "wasm-host-inputs: no wasm-bindgen-macro unit";

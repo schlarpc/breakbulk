@@ -180,8 +180,8 @@ let
     );
 
   gitUnits = [
-    "gitbase-0.1.0-build-run"
-    "gitbase-0.1.0-build-script"
+    "gitbase-0.1.0-build-run-debug"
+    "gitbase-0.1.0-build-script-host"
     "gitbase-0.1.0-lib"
     "gitdep-0.1.0-lib"
   ];

@@ -106,7 +106,8 @@ linted without a `--cfg` the project sets
 ([Cargo with `--target`](../explanation/trade-offs.md#cargo-with---target)).
 Code that only the cfg uses then gives warnings, which `-D warnings`
 turns into errors. The failed unit is the member's library on the host
-side; its log has no `--target` in the clippy-driver command line.
+side, whose name ends in `-lib-host`
+([Derivation names](../reference/derivation-names.md)).
 
 Give that member's host units their own clippy arguments, in the clippy
 variant only:

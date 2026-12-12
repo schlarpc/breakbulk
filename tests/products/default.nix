@@ -1843,8 +1843,8 @@ in
         a: b: names:
         lib.filter (n: (a.${n} or "missing-a") != (b.${n} or "missing-b")) names;
       hostUnits = [
-        "pm-0.1.0-lib"
-        "hostdep-0.1.0-build-script"
+        "pm-0.1.0-lib-host"
+        "hostdep-0.1.0-build-script-host"
         "hostdep-0.1.0-build-run"
       ];
       depNames =
@@ -2628,7 +2628,8 @@ in
         repo: vName: lib.attrValues repo.workspaces.main.internal.instances.${native}.${vName}.units.build;
       platformOf =
         u: (builtins.fromJSON (builtins.unsafeDiscardStringContext u.drvAttrs.BREAKBULK_UNIT)).platform;
-      runtimeLibs = repo: vName: lib.filter (u: u.name == "runtime-0.1.0-lib") (unitsIn repo vName);
+      runtimeLibs =
+        repo: vName: lib.filter (u: lib.hasPrefix "runtime-0.1.0-lib" u.name) (unitsIn repo vName);
       runtimeLib =
         repo: vName: platform:
         lib.findFirst (u: platformOf u == platform) (throw "no ${platform} runtime lib in ${vName}") (
@@ -2642,6 +2643,11 @@ in
         "target"
       ]
     ) "variants-clippy-host: runtime is not compiled once per side";
+    # The two copies are told apart by name.
+    assert lib.assertMsg (
+      (runtimeLib clippyHost "clippy" "host").name == "runtime-0.1.0-lib-host"
+      && (runtimeLib clippyHost "clippy" "target").name == "runtime-0.1.0-lib"
+    ) "variants-clippy-host: the host copy is not named apart from the target copy";
     assert lib.assertMsg (
       drvs clippyHost "default" == drvs clippyHostFixed "default"
     ) "variants-clippy-host: the clippy variant's package setting changed the default variant's units";

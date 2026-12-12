@@ -611,8 +611,8 @@ fn names_and_outputs() {
     let name = |id: &str| attr(&out.units[id], "name");
     assert_eq!(name(APP), "smokeapp-0.1.0-bin");
     assert_eq!(name(LIB), "smokelib-0.1.0-lib");
-    assert_eq!(name(SCRIPT), "smokelib-0.1.0-build-script");
-    assert_eq!(name(RUN), "smokelib-0.1.0-build-run");
+    assert_eq!(name(SCRIPT), "smokelib-0.1.0-build-script-host");
+    assert_eq!(name(RUN), "smokelib-0.1.0-build-run-debug");
     let outputs = |id: &str| out.units[id].attrs["outputs"].clone();
     // A Linux bin without split debuginfo writes no side files: no `debug`.
     assert_eq!(outputs(APP), Value::Strings(vec!["out".into()]));
@@ -707,6 +707,26 @@ fn unit_name_for_other_crates() {
     assert_eq!(
         unit_name(APP, &plan.units[APP]),
         "smokeapp-0.1.0-test-admin_cli"
+    );
+}
+
+/// The side and a run's profile come from the unit: a host copy of a
+/// library has `-host`, a run whose `PROFILE` is not `release` names it.
+#[test]
+fn unit_name_side_and_profile() {
+    let mut plan = smoke_plan();
+    plan.units.get_mut(LIB).unwrap().platform = Platform::Host;
+    assert_eq!(unit_name(LIB, &plan.units[LIB]), "smokelib-0.1.0-lib-host");
+    let profile = |p: &str| breakbulk_format::Text::Literal(p.into());
+    let run = plan.units.get_mut(RUN).unwrap();
+    run.env.insert("PROFILE".into(), profile("release"));
+    assert_eq!(unit_name(RUN, &plan.units[RUN]), "smokelib-0.1.0-build-run");
+    let run = plan.units.get_mut(RUN).unwrap();
+    run.env.insert("PROFILE".into(), profile("debug"));
+    run.platform = Platform::Host;
+    assert_eq!(
+        unit_name(RUN, &plan.units[RUN]),
+        "smokelib-0.1.0-build-run-host-debug"
     );
 }
 

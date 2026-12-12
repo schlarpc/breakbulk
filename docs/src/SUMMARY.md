@@ -42,6 +42,7 @@
 - [Cargo and rustc assumptions](reference/assumptions.md)
 - [Plan format](reference/plan-format.md)
 - [Sentinel directives](reference/sentinels.md)
+- [Derivation names](reference/derivation-names.md)
 - [The unit builder](reference/unit-builder.md)
   - [Build-script failure hints](reference/build-script-hints.md)
 

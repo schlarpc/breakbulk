@@ -192,11 +192,11 @@ let
     lib.sort lib.lessThan (lib.attrValues common);
   sharedEverywhere = [
     "itoa-1.0.11-lib"
-    "libc-0.2.191-build-run"
-    "libc-0.2.191-build-script"
+    "libc-0.2.191-build-run-debug"
+    "libc-0.2.191-build-script-host"
     "libc-0.2.191-lib"
-    "shared-0.1.0-build-run"
-    "shared-0.1.0-build-script"
+    "shared-0.1.0-build-run-debug"
+    "shared-0.1.0-build-script-host"
     "shared-0.1.0-lib"
   ];
 
@@ -946,7 +946,7 @@ in
       names = lib.attrNames split;
     in
     assert lib.assertMsg
-      (lib.any (lib.hasSuffix "-build-script") names && lib.any (lib.hasPrefix "pm-") names)
+      (lib.any (lib.hasSuffix "-build-script-host") names && lib.any (lib.hasPrefix "pm-") names)
       "host-units-shared: expected build scripts and the proc macro among host units: ${toString names}";
     assert lib.assertMsg (lib.attrNames keep == names)
       "host-units-shared: host units differ by name: ${toString names} vs ${toString (lib.attrNames keep)}";
@@ -1344,7 +1344,7 @@ in
   # the options to set; declaring them builds.
   missing-input =
     let
-      run = (unitsNamed (inst missing) "build")."mylib-sys-0.1.0-build-run";
+      run = (unitsNamed (inst missing) "build")."mylib-sys-0.1.0-build-run-debug";
     in
     pkgs.runCommand "missing-input"
       {
@@ -1497,7 +1497,7 @@ in
       got == want
     ) "target-views: changed units ${builtins.toJSON got}, expected ${builtins.toJSON want}";
     assert lib.assertMsg
-      (lib.elem "tv-0.1.0-build-run" exampleRun && lib.elem "tv-0.1.0-lib" exampleRun)
+      (lib.elem "tv-0.1.0-build-run-debug" exampleRun && lib.elem "tv-0.1.0-lib" exampleRun)
       "target-views: without predictSources, an example edit changed only ${builtins.toJSON exampleRun}";
     assert lib.assertMsg (lib.elem "tv-0.1.0-test-bar" off && lib.elem "tv-0.1.0-test" off)
       "target-views: with sources.targetRoots = null, an edit to tests/foo.rs changed only ${builtins.toJSON off}";
@@ -1597,7 +1597,7 @@ in
         notes = [ "ps-0.1.0-test" ];
         proto = [
           "ps-0.1.0-bin"
-          "ps-0.1.0-build-run"
+          "ps-0.1.0-build-run-debug"
           "ps-0.1.0-lib"
           "ps-0.1.0-test"
           "ps-0.1.0-test-t"
@@ -2027,7 +2027,7 @@ in
         chosen = expectFailure "view-hints-chosen" build."chosen-reads-0.1.0-lib" [
           "`crates/chosen-reads/data.txt` is left out by `packages.chosen-reads.sources.noData`; if the unit reads it, add it in an entry after that one, or change that entry"
         ];
-        run = expectFailure "view-hints-run" build."script-reads-0.1.0-build-run" [
+        run = expectFailure "view-hints-run" build."script-reads-0.1.0-build-run-debug" [
           "${missing} `packages.script-reads.extraSources`"
         ];
         testCompile = expectFailure "view-hints-test" test."test-reads-0.1.0-test-reads" [
@@ -2067,7 +2067,7 @@ in
         fixedLink = (unitsNamed fixed "build")."link-reads-0.1.0-lib";
         fixedLinkPredicted = (unitsNamed (inst predictedFixed) "build")."link-reads-0.1.0-lib";
         fixedLib = (unitsNamed fixed "build")."lib-reads-0.1.0-lib";
-        fixedRun = (unitsNamed fixed "build")."script-reads-0.1.0-build-run";
+        fixedRun = (unitsNamed fixed "build")."script-reads-0.1.0-build-run-debug";
         fixedTestRun = fixed.testRuns.run-reads.reads;
         fixedDoctest = fixed.doctests.doc-reads;
         fixedLibToTests = fixed.testRuns.lib-to-tests.fixture;
@@ -2247,7 +2247,7 @@ in
         );
       itoa = envOf "itoa-1.0.11-lib";
       libc = envOf "libc-0.2.191-lib";
-      libcRun = envOf "libc-0.2.191-build-run";
+      libcRun = envOf "libc-0.2.191-build-run-debug";
       captureOf =
         n:
         (builtins.fromJSON (builtins.unsafeDiscardStringContext units.${n}.drvAttrs.BREAKBULK_UNIT))
@@ -2259,7 +2259,7 @@ in
     # packages keep the base capture.
     assert lib.assertMsg (
       lib.hasInfix "breakbulk-env-shared" (captureOf "shared-0.1.0-lib")
-      && lib.hasInfix "breakbulk-env-shared" (captureOf "shared-0.1.0-build-script")
+      && lib.hasInfix "breakbulk-env-shared" (captureOf "shared-0.1.0-build-script-host")
       && lib.hasInfix "breakbulk-env-base" (captureOf "itoa-1.0.11-lib")
     ) "overrides: env captures `${captureOf "shared-0.1.0-lib"}` `${captureOf "itoa-1.0.11-lib"}`";
     assert lib.assertMsg (
@@ -2272,7 +2272,7 @@ in
     # targets.<triple>.env reaches target units only, never host units
     # (build-script compiles).
     assert lib.assertMsg (
-      libc.TARGET_MARK or null == "t" && !((envOf "libc-0.2.191-build-script") ? TARGET_MARK)
+      libc.TARGET_MARK or null == "t" && !((envOf "libc-0.2.191-build-script-host") ? TARGET_MARK)
     ) "overrides: target env placement";
     assert lib.assertMsg (has "`packages.not-in-any-lockfile` matches no package")
       "overrides: no unmatched warning: ${builtins.toJSON ws}";
@@ -2281,13 +2281,13 @@ in
     # targets.<triple>.rustflags reach target units only.
     assert lib.assertMsg (
       lib.hasInfix "bb_target_mark" units."libc-0.2.191-lib".drvAttrs.BREAKBULK_UNIT
-      && !(lib.hasInfix "bb_target_mark" units."libc-0.2.191-build-script".drvAttrs.BREAKBULK_UNIT)
+      && !(lib.hasInfix "bb_target_mark" units."libc-0.2.191-build-script-host".drvAttrs.BREAKBULK_UNIT)
     ) "overrides: target rustflags placement";
     assert lib.assertMsg (!(has "openssl-sys")) "overrides: a curated default warned";
     assert lib.assertMsg (
       libc.LIBC_VARIANT or null == "1"
-      && !((envOf "libc-0.2.191-build-script") ? LIBC_VARIANT)
-      && (envOf "libc-0.2.191-build-script").LIBC_VARIANT_HOST or null == "1"
+      && !((envOf "libc-0.2.191-build-script-host") ? LIBC_VARIANT)
+      && (envOf "libc-0.2.191-build-script-host").LIBC_VARIANT_HOST or null == "1"
       && !(libc ? LIBC_VARIANT_HOST)
     ) "overrides: variant layer env placement";
     assert lib.assertMsg (
@@ -2308,7 +2308,7 @@ in
         repo: n:
         (builtins.fromJSON (
           builtins.unsafeDiscardStringContext
-            (unitsNamed (inst repo) "build")."${n}-0.1.0-build-run".drvAttrs.BREAKBULK_UNIT
+            (unitsNamed (inst repo) "build")."${n}-0.1.0-build-run-debug".drvAttrs.BREAKBULK_UNIT
         )).outDirRemove or [ ];
       repo = mkRepo (fixtures + "/sys-native") [ (oneWs ".") ];
       off = mkRepo (fixtures + "/sys-native") [
@@ -2356,7 +2356,7 @@ in
       ];
       run = builtins.fromJSON (
         builtins.unsafeDiscardStringContext
-          (unitsNamed (inst repo) "build")."walking-skeleton-0.1.0-build-run".drvAttrs.BREAKBULK_UNIT
+          (unitsNamed (inst repo) "build")."walking-skeleton-0.1.0-build-run-debug".drvAttrs.BREAKBULK_UNIT
       );
       layer = lib.last run.envLayers;
       want = {
@@ -2925,7 +2925,7 @@ in
       {
         run =
           expectFailure "env-repository-path-run"
-            (unitsNamed (inst envRepoPath) "build")."envdep-0.1.0-build-run"
+            (unitsNamed (inst envRepoPath) "build")."envdep-0.1.0-build-run-debug"
             [
               "`envdep` was given the repository path `app/vendor/envdep` in `ENVDEP_DIR` (from Cargo config `[env]`)"
               "set `packages.envdep.env.ENVDEP_DIR = ./app/vendor/envdep;`"
@@ -3387,14 +3387,15 @@ in
           builtins.fromJSON (builtins.unsafeDiscardStringContext units.${n}.drvAttrs.BREAKBULK_UNIT)
         );
       lib' = envOf "libc-0.2.191-lib";
-      run = envOf "libc-0.2.191-build-run";
-      script = envOf "libc-0.2.191-build-script";
+      run = envOf "libc-0.2.191-build-run-debug";
+      script = envOf "libc-0.2.191-build-script-host";
       checks = {
         forTargetRunAndLib = lib' ? FT && run ? FT && !(script ? FT);
         forHostOneTriple = script ? FH && !(lib' ? FH) && !(run ? FH);
         otherTriple = !(script ? FH_OTHER);
         bothSidesOneTriple = lib' ? TB && script ? TB && run ? TB;
-        memberDefaults = (envOf "shared-0.1.0-lib") ? MDT && !((envOf "shared-0.1.0-build-script") ? MDT);
+        memberDefaults =
+          (envOf "shared-0.1.0-lib") ? MDT && !((envOf "shared-0.1.0-build-script-host") ? MDT);
         sysDefaults = (envOf "itoa-1.0.11-lib") ? SYST;
       };
       bad = lib.attrNames (lib.filterAttrs (_: v: !v) checks);

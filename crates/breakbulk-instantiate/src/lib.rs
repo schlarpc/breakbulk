@@ -721,36 +721,52 @@ fn store_name(s: &str) -> String {
     n
 }
 
-/// `<package>-<version>-<kind>`: `ring-0.17.14-lib`, `ring-0.17.14-build-script`,
-/// `ring-0.17.14-build-run`, `app-0.1.0-bin`, `app-0.1.0-test` (any test
-/// unit: harnesses, unharnessed tests and benches, examples); a bin or test
-/// whose crate is not named after the package adds the crate name
-/// (`app-0.1.0-bin-admin_cli`).
+/// A unit derivation's name:
+/// `<package>-<version>-<kind>[-<crate>][-host][-<profile>]` (the
+/// reference is `docs/src/reference/derivation-names.md`):
+///
+/// - `<kind>`: `lib`, `bin`, `test` (any test unit: harnesses, unharnessed
+///   tests and benches, examples), `build-script`, `build-run`, `doctest`
+///   or `doc`;
+/// - `-<crate>` for a bin, test or doc unit whose crate is not named after
+///   the package (`app-0.1.0-bin-admin_cli`);
+/// - `-host` for a host-platform unit (`serde_derive-1.0.219-lib-host`);
+/// - `-<profile>` for a build-script run whose `PROFILE` is not `release`,
+///   the profile of a default variant (`ring-0.17.14-build-run-debug`).
+///
+/// It reads the unit only, never the plan: a unit several plans share (a
+/// host unit of every target, a run of `release` and of a custom profile
+/// that inherits it) is one derivation with one name. So the profile is
+/// the run's `PROFILE`, not the variant's profile, and compiles have none:
+/// Cargo names the profile in no compile.
 pub fn unit_name(id: &str, unit: &Unit) -> String {
     let (pkg, version) = package_name_version(unit.package()).unwrap_or((id, "0"));
+    let krate = &unit.krate().name;
     let kind = match unit {
-        Unit::Run(_) => "build-run".to_owned(),
-        Unit::Doctest(_) => "doctest".to_owned(),
-        Unit::Doc(c) => format!("doc-{}", c.krate().name),
-        Unit::Compile(c) => {
-            let krate = &c.krate().name;
-            let kind = if krate.starts_with("build_script_") {
-                "build-script"
-            } else if c.test {
-                "test"
-            } else if c.krate().types.iter().any(|t| t == "bin") {
-                "bin"
-            } else {
-                "lib"
-            };
-            if matches!(kind, "bin" | "test") && *krate != pkg.replace('-', "_") {
-                format!("{kind}-{krate}")
-            } else {
-                kind.to_owned()
-            }
-        }
+        Unit::Run(_) => "build-run",
+        Unit::Doctest(_) => "doctest",
+        Unit::Doc(_) => "doc",
+        Unit::Compile(_) if krate.starts_with("build_script_") => "build-script",
+        Unit::Compile(c) if c.test => "test",
+        Unit::Compile(c) if c.krate().types.iter().any(|t| t == "bin") => "bin",
+        Unit::Compile(_) => "lib",
     };
-    store_name(&format!("{pkg}-{version}-{kind}"))
+    let mut name = format!("{pkg}-{version}-{kind}");
+    if matches!(kind, "bin" | "test" | "doc") && *krate != pkg.replace('-', "_") {
+        name.push('-');
+        name.push_str(krate);
+    }
+    if unit.platform == Platform::Host {
+        name.push_str("-host");
+    }
+    if let Unit::Run(r) = unit
+        && let Some(breakbulk_format::Text::Literal(profile)) = r.env.get("PROFILE")
+        && profile != "release"
+    {
+        name.push('-');
+        name.push_str(profile);
+    }
+    store_name(&name)
 }
 
 /// A unit derivation's outputs: sorted, then `debug` last, so that it is
@@ -905,7 +921,7 @@ fn shell_script(script: &str) -> String {
 }
 
 /// A doctest's derivation: `breakbulk-doctest` over the rendered
-/// doctest, named `<package>-<version>-doctest`, with the one output `out`
+/// doctest, named by [`unit_name`], with the one output `out`
 /// (the log).
 fn instantiate_doctest(inputs: &Inputs, prefix: &str, id: &str) -> Result<Drv, Error> {
     let d = &inputs.plan.units[id];
@@ -916,12 +932,11 @@ fn instantiate_doctest(inputs: &Inputs, prefix: &str, id: &str) -> Result<Drv, E
         .map_err(|e| Error(format!("doctest {id}: {e}")))?;
     let text = to_canonical_json(&rendered).map_err(|e| Error(format!("doctest {id}: {e}")))?;
     let text = tokens.tokenize_store_paths(id, &text)?;
-    let (pkg, version) = package_name_version(&d.package).unwrap_or((id, "0"));
     unit_drv(
         inputs,
         &tokens,
         TOOL_DOCTEST,
-        Value::String(store_name(&format!("{pkg}-{version}-doctest"))),
+        Value::String(unit_name(id, d)),
         Value::Strings(vec!["out".into()]),
         &text,
     )

@@ -180,8 +180,8 @@ in
       want = [
         "app-0.1.0-bin"
         "app-0.1.0-test"
-        "foo-sys-0.1.0-build-run"
-        "foo-sys-0.1.0-build-script"
+        "foo-sys-0.1.0-build-run-debug"
+        "foo-sys-0.1.0-build-script-host"
         "foo-sys-0.1.0-doctest"
         "foo-sys-0.1.0-lib"
         "foo-sys-0.1.0-test"

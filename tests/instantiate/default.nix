@@ -235,10 +235,10 @@ let
     ) ids;
     names =
       map (id: inst.units.${id}.name) ids == [
-        "smokelib-0.1.0-build-script"
+        "smokelib-0.1.0-build-script-host"
         "smokelib-0.1.0-lib"
         "smokeapp-0.1.0-bin"
-        "smokelib-0.1.0-build-run"
+        "smokelib-0.1.0-build-run-debug"
       ];
     stable-across-reinstantiation =
       reformatted.unitsJson.drvPath != inst.unitsJson.drvPath && drvPaths reformatted == drvPaths inst;

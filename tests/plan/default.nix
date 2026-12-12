@@ -577,7 +577,7 @@ in
           }
         );
       };
-      runs = lib.filter (u: lib.hasSuffix "-build-run" u.name) (lib.attrValues ws.units.build);
+      runs = lib.filter (u: lib.hasSuffix "-build-run-debug" u.name) (lib.attrValues ws.units.build);
       run =
         assert lib.length runs == 1;
         lib.head runs;
@@ -607,9 +607,9 @@ in
   out-dir-walk =
     let
       ws = mk "out-dir-walk" { packages.out-dir-walk.test.postRun = ''cp "$log" "$out/log"''; };
-      run = lib.findFirst (u: u.name == "out-dir-walk-0.1.0-build-run") (throw "out-dir-walk: no run") (
-        lib.attrValues ws.units.build
-      );
+      run = lib.findFirst (
+        u: u.name == "out-dir-walk-0.1.0-build-run-debug"
+      ) (throw "out-dir-walk: no run") (lib.attrValues ws.units.build);
     in
     pkgs.runCommand "out-dir-walk-check"
       {
@@ -855,7 +855,7 @@ in
     let
       runOf =
         p:
-        lib.findFirst (d: d.name == "${p}-0.1.0-build-run") (throw "no run unit for ${p}") (
+        lib.findFirst (d: d.name == "${p}-0.1.0-build-run-debug") (throw "no run unit for ${p}") (
           lib.attrValues sysNative.units.build
         );
       salted = d: derivation (d.drvAttrs // { breakbulkSalt = "c-seed"; });
@@ -899,7 +899,7 @@ in
   # run). The rest of the tree stays.
   cmake-reproducible =
     let
-      run = lib.findFirst (d: d.name == "cm-sys-0.1.0-build-run") (throw "no cm-sys run") (
+      run = lib.findFirst (d: d.name == "cm-sys-0.1.0-build-run-debug") (throw "no cm-sys run") (
         lib.attrValues sysNative.units.build
       );
       salted = derivation (run.drvAttrs // { breakbulkSalt = "cmake-reproducible"; });
@@ -1412,9 +1412,9 @@ in
     out-dir-walk-nightly =
       let
         w = mk "out-dir-walk" { inherit toolchain; };
-        run = lib.findFirst (u: u.name == "out-dir-walk-0.1.0-build-run") (throw "out-dir-walk: no run") (
-          lib.attrValues w.units.build
-        );
+        run = lib.findFirst (
+          u: u.name == "out-dir-walk-0.1.0-build-run-debug"
+        ) (throw "out-dir-walk: no run") (lib.attrValues w.units.build);
       in
       pkgs.runCommand "out-dir-walk-nightly-check"
         {
