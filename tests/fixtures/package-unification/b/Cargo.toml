@@ -1,0 +1,11 @@
+[package]
+name = "b"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+shared = { path = "../shared", features = ["fb"] }
+
+# Inactive on the targets the tests plan: no command turns `fwin` on.
+[target.'cfg(windows)'.dependencies]
+shared = { path = "../shared", features = ["fwin"] }

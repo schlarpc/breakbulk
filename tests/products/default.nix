@@ -135,6 +135,14 @@
 #                    mkForce, priorities still count (`checks` on one
 #                    target only); `testProfile` per target (check
 #                    variants keep `profile`); invalid layers fail evaluation
+#   variants-package-unification   `featureUnification = "package"`
+#                    (package-unification): each bin and test binary sees
+#                    only its own package's features (b's tests not a's
+#                    dev-dependency feature), where the default variant
+#                    unifies them; every unit, product and test run is the
+#                    derivation of a `packages = [ <pkg> ]` variant's;
+#                    `shared`'s cdylib is one root; a clippy and a
+#                    coverage variant in package mode build and run
 #   variants-clippy-strict   `variants.clippy { args = [ "-D" "clippy::len_zero" ]; }`
 #                    fails the member's clippy unit naming the lint
 #   variants-driver   a toy rustc driver (it writes `<stem>.side` beside
@@ -986,6 +994,29 @@ let
     }
   ];
 
+  # package-unification with the default variant (one Cargo command per
+  # plan), a package-mode variant, one variant per package to compare
+  # with, and a clippy and a coverage variant in package mode.
+  packageUnificationRepo = mkRepo (fixtures + "/package-unification") [
+    {
+      workspaces.main = {
+        path = ".";
+        variantDefaults.profile = "dev";
+        variants = {
+          default = { };
+          package.featureUnification = "package";
+        }
+        // lib.genAttrs [ "a" "b" "shared" ] (p: {
+          packages = [ p ];
+        });
+        imports = [
+          (breakbulk.variants.clippy { variant.featureUnification = "package"; })
+          (breakbulk.variants.coverage { variant.featureUnification = "package"; })
+        ];
+      };
+    }
+  ];
+
   # --- embed ---------------------------------------------------------------------
 
   # A repository whose `host` workspace embeds the `payload` workspace's
@@ -1407,6 +1438,7 @@ in
       docsDeps
       clippyHostFixed
       portFromCrane
+      packageUnificationRepo
       ;
     trimCc = trimCcRepo { };
     driver = driverRepo { };
@@ -2242,6 +2274,116 @@ in
         ls -l $run/profraw/
         [ -s "$(echo $run/profraw/*.profraw)" ]
         touch $out
+      '';
+
+  variants-package-unification =
+    let
+      r = packageUnificationRepo;
+      t = r.workspaces.main.target.${native}.variants;
+      i = r.workspaces.main.internal.instances.${native};
+      d = x: builtins.unsafeDiscardStringContext x.drvPath;
+      unitSet =
+        v: lib.unique (map d (lib.attrValues i.${v}.units.build ++ lib.attrValues i.${v}.units.test));
+      perPackage = lib.unique (
+        lib.concatMap unitSet [
+          "a"
+          "b"
+          "shared"
+        ]
+      );
+      onlyInPackage = lib.subtractLists perPackage (unitSet "package");
+      onlyInPerPackage = lib.subtractLists (unitSet "package") perPackage;
+      planOf =
+        v: kind:
+        builtins.fromJSON (
+          builtins.unsafeDiscardStringContext (builtins.readFile "${i.${v}.plans.${kind}}/plan.json")
+        );
+      # The unit of each root of a package's plans (the products, test
+      # binaries and doctests are made from them; their own derivations
+      # are named after the variant).
+      rootUnits =
+        v: p:
+        lib.concatMap
+          (
+            kind:
+            map (r: "${kind} ${r.kind} ${r.target} ${d i.${v}.units.${kind}.${r.unit}}") (
+              lib.filter (r: lib.hasInfix "/${p}#" r.package) (planOf v kind).roots
+            )
+          )
+          [
+            "build"
+            "test"
+          ];
+      differing =
+        lib.concatMap
+          (
+            p:
+            let
+              a = rootUnits "package" p;
+              b = rootUnits p p;
+            in
+            lib.optional (a != b || a == [ ]) "${p}: ${toString a} vs ${toString b}"
+          )
+          [
+            "a"
+            "b"
+            "shared"
+          ];
+      buildPlan = planOf "package" "build";
+      cdylibRoots = lib.filter (
+        x: lib.hasInfix "/shared#" x.package && x.kind == "cdylib"
+      ) buildPlan.roots;
+      docPlan = planOf "package" "doc";
+    in
+    assert lib.assertMsg (onlyInPackage == [ ] && onlyInPerPackage == [ ])
+      "variants-package-unification: units only in the package variant ${toString onlyInPackage}, only in the per-package variants ${toString onlyInPerPackage}";
+    assert lib.assertMsg (differing == [ ]) "variants-package-unification: ${toString differing}";
+    assert lib.assertMsg (lib.length buildPlan.invocations == 3 && lib.length cdylibRoots == 1)
+      "variants-package-unification: ${
+        toString (lib.length buildPlan.invocations or 0)
+      } invocations, cdylib roots ${builtins.toJSON cdylibRoots}";
+    assert lib.assertMsg (
+      !(docPlan ? invocations)
+    ) "variants-package-unification: the doc plan is one command";
+    assert lib.assertMsg (
+      d t.default.packages.a != d t.package.packages.a
+    ) "variants-package-unification: the default variant's a is the package variant's";
+    pkgs.runCommand "variants-package-unification"
+      {
+        selectedA = t.default.packages.a;
+        selectedB = t.default.packages.b;
+        selectedBTest = t.default.tests.b.features;
+        packageA = t.package.packages.a;
+        packageB = t.package.packages.b;
+        packageShared = t.package.packages.shared;
+        onlyA = t.a.packages.a;
+        onlyB = t.b.packages.b;
+        onlyShared = t.shared.packages.shared;
+        packageATest = t.package.tests.a."bin/a";
+        packageBTest = t.package.tests.b.features;
+        clippy = t.clippy.check;
+        coverageRun = t.coverage.testRuns.b.features;
+      }
+      ''
+        set -euo pipefail
+        out1() { "$@" | tee -a $TMPDIR/log; }
+        [ "$(out1 $selectedA/bin/a)" = "a fa+fb 5" ]
+        [ "$(out1 $selectedB/bin/b)" = "b fa+fb 5" ]
+        [ "$(out1 $packageA/bin/a)" = "a fa 2" ]
+        [ "$(out1 $packageB/bin/b)" = "b fb 2" ]
+        # One `cargo test` of every member gives b's tests a's
+        # dev-dependency feature; its own command does not.
+        out1 $selectedBTest/bin/features --nocapture | grep -x 'b-test fa+fb+fdev 10'
+        out1 $packageBTest/bin/features --nocapture | grep -x 'b-test fb 2'
+        out1 $packageATest/bin/a --nocapture | grep -x 'a-test fa+fdev 7'
+        [ -f $packageShared/lib/libshared.so ]
+        # The same bytes as each package's own variant's.
+        cmp $packageA/bin/a $onlyA/bin/a
+        cmp $packageB/bin/b $onlyB/bin/b
+        cmp $packageShared/lib/libshared.so $onlyShared/lib/libshared.so
+        ls $coverageRun/profraw/*.profraw
+        mkdir -p $out
+        cp $TMPDIR/log $out/
       '';
 
   variants-driver =

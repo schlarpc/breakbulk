@@ -1,0 +1,11 @@
+[package]
+name = "a"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+shared = { path = "../shared", features = ["fa"] }
+
+# Only a's tests: one `cargo test` of a and b gives b's tests `fdev` too.
+[dev-dependencies]
+shared = { path = "../shared", features = ["fdev"] }
