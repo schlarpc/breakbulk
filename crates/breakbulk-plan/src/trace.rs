@@ -528,28 +528,48 @@ pub fn run(opts: &Options) -> Result<Trace, Error> {
                 .map_err(|e| Error(format!("linking {}: {e}", link.display())))?;
         }
     }
-    let cargo_version = output(
-        {
-            let mut c = command(opts, &opts.cargo);
-            c.arg("-V");
-            c
-        },
-        "cargo -V",
-    )?;
+    // The toolchain queries each start a process, so they run at once.
+    let (cargo_version, nightly_features_allowed, rustc, target_spec) = std::thread::scope(|s| {
+        let cargo_version = s.spawn(|| {
+            output(
+                {
+                    let mut c = command(opts, &opts.cargo);
+                    c.arg("-V");
+                    c
+                },
+                "cargo -V",
+            )
+        });
+        let nightly = s.spawn(|| nightly_features_allowed(opts));
+        let rustc = s.spawn(|| {
+            let vv = output(
+                {
+                    let mut c = command(opts, &opts.rustc);
+                    c.arg("-vV");
+                    c
+                },
+                "rustc -vV",
+            )?;
+            let remap = rust_src_remap(opts, &vv);
+            Ok::<_, Error>((vv, remap))
+        });
+        let target_spec = s.spawn(|| target_spec(opts));
+        let join = "a toolchain query thread does not panic";
+        (
+            cargo_version.join().expect(join),
+            nightly.join().expect(join),
+            rustc.join().expect(join),
+            target_spec.join().expect(join),
+        )
+    });
+    let cargo_version = cargo_version?;
     let cargo_version = cargo_version
         .trim()
         .strip_prefix("cargo ")
         .unwrap_or(cargo_version.trim())
         .to_owned();
-    let nightly_features_allowed = nightly_features_allowed(opts)?;
-    let rustc_vv = output(
-        {
-            let mut c = command(opts, &opts.rustc);
-            c.arg("-vV");
-            c
-        },
-        "rustc -vV",
-    )?;
+    let nightly_features_allowed = nightly_features_allowed?;
+    let (rustc_vv, rust_src_remap) = rustc?;
     let mut lines = rustc_vv.lines();
     let rustc_version = lines
         .next()
@@ -566,8 +586,8 @@ pub fn run(opts: &Options) -> Result<Trace, Error> {
             .map(|h| h.trim().to_owned())
             .ok_or_else(|| Error("`rustc -vV` names no host".into()))?,
     };
-    let rust_src_remap = rust_src_remap(opts, &rustc_vv)?;
-    let target_spec = target_spec(opts)?;
+    let rust_src_remap = rust_src_remap?;
+    let target_spec = target_spec?;
 
     if opts.cargo_args.is_empty() {
         bail!("no Cargo command to trace (--cargo-arg)");
