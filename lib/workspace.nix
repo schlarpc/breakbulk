@@ -1042,23 +1042,31 @@ let
           "override:"
           "doctest:"
         ];
-    in
-    if !sharePlans || kind == "doc" || (planned != null && !(lib.elem kind planned)) then
-      null
-    else
-      builtins.hashString "sha256" (
+      key = builtins.hashString "sha256" (
         builtins.unsafeDiscardStringContext (
           builtins.toJSON {
             plan = (planFor kind [ ] "breakbulk" null).drvPath;
             toolchains = i.files.toolchainsFile;
             inputs = lib.filterAttrs (k: _: !covered k) i.inputs;
             wrapperConfig = lib.optionalAttrs (rustcWorkspaceWrapper != null) {
-              inherit (wrapperConfig) search dirVar workingDirFiles;
+              search = wrapperConfig.search or [ ];
+              dirVar = wrapperConfig.dirVar or null;
+              workingDirFiles = wrapperConfig.workingDirFiles or [ ];
             };
             settings = if variantSettings then variant else null;
           }
         )
       );
+      # A plan whose settings fail to evaluate (a planning toolchain that
+      # is not the workspace's) is its own, and fails where it is used.
+      checked = builtins.tryEval key;
+    in
+    if !sharePlans || kind == "doc" || (planned != null && !(lib.elem kind planned)) then
+      null
+    else if checked.success then
+      checked.value
+    else
+      null;
   planShares = lib.mapAttrs (kind: _: {
     key = batchKey kind;
     member = memberOf kind;
