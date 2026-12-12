@@ -163,6 +163,7 @@ pub fn plan_with_cargo_env(opts: &trace::Options) -> Result<(Plan, spec::CargoEn
     if let Some(p) = &prepared {
         p.apply(&mut plan)?;
     }
+    let plan = store_paths::rewrite_host(plan, &opts.host_store_paths)?;
     let plan = store_paths::rewrite(plan, &opts.store_paths)?;
     let mut cargo_env = prepared.as_ref().map(|p| p.cargo_env()).unwrap_or_default();
     if opts.trim_paths_default {

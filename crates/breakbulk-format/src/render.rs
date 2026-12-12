@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use breakbulk_unit::env::{EnvAppend, EnvLayer, list_separator};
 use breakbulk_unit::spec::{
-    DylibPath, Hints, OutDirRemove, OutputInto, OutputRule, RenderedArg, RenderedCompile,
+    DylibPath, Hints, OutDirRemove, OutputInto, OutputRule, Platform, RenderedArg, RenderedCompile,
     RenderedRun, RenderedUnit, RepositoryPath, SearchPaths, SourceView,
 };
 
@@ -489,7 +489,12 @@ pub fn render_unit_in<R: Resolve>(
                         Ok((from, r.remap_name(b)?))
                     })
                     .collect::<Result<Vec<_>, _>>()?;
-                remap.extend(plan.remap.rust_src.clone());
+                let rust_src = match c.platform {
+                    Platform::Host => plan.remap.host_rust_src.as_ref(),
+                    Platform::Target => None,
+                }
+                .or(plan.remap.rust_src.as_ref());
+                remap.extend(rust_src.cloned());
                 sort_remap(&mut remap);
                 (remap, r.remap_scope(id, c))
             };

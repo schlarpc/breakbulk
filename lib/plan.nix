@@ -28,6 +28,10 @@
 #     # units' build of it.
 #     host = null;
 #     storePaths = [ { planning = "/nix/store/…"; unit = "/nix/store/…"; } ];
+#     # The same for host units only, when another toolchain builds them
+#     # (a target's toolchain that adds a standard library to the
+#     # workspace's): applied first.
+#     hostStorePaths = [ ];
 #   };
 #   "${plan}/plan.json"
 #
@@ -89,6 +93,7 @@
       # runs the units' toolchain.
       host ? null,
       storePaths ? [ ],
+      hostStorePaths ? [ ],
     }:
     let
       caps =
@@ -191,7 +196,11 @@
       ++ lib.concatMap (p: [
         "--store-path"
         (util.devirtualizeAndDiscard "${p.planning}=${p.unit}")
-      ]) storePaths;
+      ]) storePaths
+      ++ lib.concatMap (p: [
+        "--host-store-path"
+        (util.devirtualizeAndDiscard "${p.planning}=${p.unit}")
+      ]) hostStorePaths;
     in
     pkgs.runCommand "${name}-${kind}"
       {

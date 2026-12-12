@@ -123,6 +123,10 @@ pub struct Options {
     /// the units' build of it in its place (`--store-path PLANNING=UNIT`),
     /// for [`crate::store_paths`].
     pub store_paths: Vec<(String, String)>,
+    /// For host units only, a store path the plan names with another
+    /// toolchain's in its place (`--host-store-path PLANNING=UNIT`), for
+    /// [`crate::store_paths::rewrite_host`].
+    pub host_store_paths: Vec<(String, String)>,
 }
 
 /// What one trace produced.

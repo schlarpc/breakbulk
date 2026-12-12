@@ -119,6 +119,12 @@ pub struct Remap {
     /// `sysroot_remap`); breakbulk adds it to its own remaps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rust_src: Option<(String, String)>,
+    /// `rust_src` for host units, when another toolchain builds them
+    /// than the plan's (a target's toolchain that adds a standard library
+    /// to the workspace's): its `rust-src` copy, under that toolchain's
+    /// sysroot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_rust_src: Option<(String, String)>,
 }
 
 /// A package of the plan ([`Plan::packages`]), as `cargo metadata`

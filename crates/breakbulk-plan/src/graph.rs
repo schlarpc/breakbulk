@@ -1818,6 +1818,7 @@ impl<'a> Builder<'a> {
                 trim_paths: self.trim_paths()?,
                 trim_paths_default: self.ctx.trim_paths_default,
                 rust_src: self.ctx.rust_src_remap.clone(),
+                host_rust_src: None,
             },
             config_env: self.ctx.config_env.clone(),
             packages: self.packages(&units)?,
