@@ -164,8 +164,7 @@ pub fn plan_with_cargo_env(opts: &trace::Options) -> Result<(Plan, spec::CargoEn
         trace::check_location(opts, &t.metadata)?;
     }
     let several = t.invocations.len() > 1;
-    // Each command's records become its plan on a thread of their own:
-    // building a plan from the records takes about as long as Cargo's trace.
+    // Each command's records become its plan on a thread of their own.
     let plans: Vec<Result<Plan, Error>> = std::thread::scope(|s| {
         let building: Vec<_> = t
             .invocations
