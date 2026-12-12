@@ -1223,6 +1223,62 @@ the workspace’s when ` clippy ` is the workspace’s; else ` clippy ` when [` 
 *Declared by:*
  - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
 
+## `targets.<name>.toolchain.planning.paths`
+
+Store paths the planner runs besides the toolchain,
+each with its build for the planning system: the
+packages a variant’s ` rustcWrapper ` or
+` rustcWorkspaceWrapper ` names (sccache, a lint
+driver)\. Planning on another system runs the
+` planning ` one, and the plan names ` unit `, so the
+plan is the same bytes as one made on the units’
+system (Cargo hashes the workspace wrapper’s path
+into its members’ ` -C metadata `)\. Each pair must be
+one package: the same name but for the host triple
+in it, and each built for its system\. A wrapper that
+names a store path not here or in the toolchain is
+an evaluation error\. On the units’ own system these
+are not read\. This target’s plans use these and the workspace’s\.
+
+*Type:*
+list of (submodule)
+
+*Default:*
+
+```nix
+[ ]
+```
+
+*Example:*
+
+```nix
+[ { unit = pkgs.sccache; planning = planningPkgs.sccache; } ]
+
+```
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
+## `targets.<name>.toolchain.planning.paths.*.planning`
+
+The same package built for the planning system\.
+
+*Type:*
+package
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
+## `targets.<name>.toolchain.planning.paths.*.unit`
+
+The store path the units name: a package of the units’ package set\.
+
+*Type:*
+package
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
 ## `targets.<name>.toolchain.planning.rustc`
 
 The target’s ` rustc ` built for the planning system\.

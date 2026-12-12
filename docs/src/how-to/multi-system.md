@@ -137,6 +137,25 @@ aarch64-linux builder (or a cache that has them).
   needs the same in its `toolchain.planning`, and its check is
   `<ws>/<triple>/planning-toolchain`. A target's added standard library
   (`toolchain.std`) needs nothing: planning does not read it.
+- Planning runs the variants' rustc wrappers (`rustcWrapper`,
+  `rustcWorkspaceWrapper`). A wrapper from the configuration's package
+  set, such as sccache or a lint driver, needs its x86_64-linux build in
+  [`toolchain.planning.paths`](../reference/options/workspaces.md#workspacesnametoolchainplanningpaths);
+  without it, evaluation fails naming that option. The plans still name
+  the aarch64-linux wrapper, so the packages stay the same derivations:
+
+  ```nix
+  workspaces.default = {
+    variants.default.rustcWorkspaceWrapper = "${pkgs.my-driver}/bin/my-driver";
+    toolchain.planning.paths = [
+      { unit = pkgs.my-driver; planning = planningPkgs.my-driver; }
+    ];
+  };
+  ```
+
+  A target's `targets.<triple>.toolchain.planning.paths` adds pairs for
+  that target's plans. Clippy's driver needs none: it is the
+  toolchain's.
 - The planning system must be of the same operating system and pointer
   width as the configuration's: x86_64-linux for aarch64-linux, not for
   i686-linux or a Mac.
