@@ -1,0 +1,6 @@
+# castaway's variant layout (several feature sets of one package, per-binary
+# variants, test-binary variants, clippy and coverage) on a few path
+# crates: `rt` stands in for tokio, whose features `app`'s features turn on.
+[workspace]
+members = ["app", "app-helper", "app-launcher", "app-probe", "pipeline", "proto", "rt", "extra"]
+resolver = "2"

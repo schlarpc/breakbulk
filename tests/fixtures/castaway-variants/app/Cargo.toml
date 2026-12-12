@@ -1,0 +1,14 @@
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+rt = { path = "../rt" }
+extra = { path = "../extra", optional = true }
+
+[features]
+default = ["audio"]
+audio = ["rt/sync", "rt/time"]
+bluetooth = ["rt/net"]
+gui = ["dep:extra"]

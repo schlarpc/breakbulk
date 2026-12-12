@@ -1242,6 +1242,49 @@ let
     targetStages = targetDefinitions wsName triple "stages";
   };
 
+  # Whether a `variant.<vName>` layer applies to the settings of some
+  # package of the workspace on `triple` (lib/package-settings.nix
+  # `variantLayers`).
+  variantSettingsOf =
+    wsName: triple: vName:
+    lib.any (ev: ev != null && ev.variantLayers) (
+      map (
+        e: settingsTable.${wsName}.${triple}.${vName}.${entryKey e} or (settingsFor wsName triple vName e)
+      ) locks.${wsName}
+    );
+
+  # The plans the variants of a workspace share on a target
+  # (`variants.<v>.sharePlans`): by plan kind, by variant, the shared plan
+  # (lib/workspace.nix `mkBatch`) of each variant whose plan of that kind
+  # has the key (`planShares`) of another's. The first variant by name
+  # makes it.
+  planBatches =
+    wsName: triple:
+    let
+      insts = workspaces.${wsName}.internal.instances.${triple};
+      forKind =
+        kind:
+        let
+          keyed = lib.filter (vName: (insts.${vName}.planShares.${kind}.key or null) != null) (
+            lib.attrNames insts
+          );
+          groups = lib.attrValues (lib.groupBy (vName: insts.${vName}.planShares.${kind}.key) keyed);
+        in
+        lib.foldl' (
+          acc: g:
+          acc
+          // lib.optionalAttrs (lib.length g > 1) (
+            let
+              shared = insts.${lib.head g}.mkBatch kind (
+                lib.genAttrs g (vName: insts.${vName}.planShares.${kind}.member)
+              );
+            in
+            lib.genAttrs g (_: shared)
+          )
+        ) { } groups;
+    in
+    lib.genAttrs breakbulkLib.cargoCommands.kinds forKind;
+
   instance =
     wsName: ws: triple: vName:
     let
@@ -1300,6 +1343,17 @@ let
           featureUnification
           ;
         variant = vName;
+        batchName = "${wsName}-${triple}";
+        inherit (v) sharePlans;
+        # A plan whose selection is false is not traced, so not shared.
+        planned =
+          lib.optional (sel != false && psel != false) "build"
+          ++ lib.optional (tsel != false) "test"
+          ++ lib.optional (bsel != false) "bench";
+        variantSettings = variantSettingsOf wsName triple vName;
+        batches = lib.concatMapAttrs (
+          kind: byVariant: lib.optionalAttrs (byVariant ? ${vName}) { ${kind} = byVariant.${vName}; }
+        ) (planBatches wsName triple);
         rootNames = ws.roots;
         select = listOr sel;
         testSelect = listOr tsel;

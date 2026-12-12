@@ -45,6 +45,17 @@
 #                              plan traces one Cargo command per selected
 #                              package (lib/cargo-commands.nix)
 #   variant = "<name>";        the variant's name in root stubs' messages
+#   batchName = "<ws>-<triple>";  what derivations several variants share
+#                              are named after (default: `name`)
+#   sharePlans = true;         whether `planShares` gives keys (below)
+#   planned = [ "build" … ];   the plan kinds the variant reads, which
+#                              alone get keys (null: every kind)
+#   variantSettings = false;   whether a `variant.<v>` layer of some
+#                              package's settings applies to this variant
+#   batches.<kind> = { plan; inst; }   a plan several variants' commands
+#                              share (another variant's `mkBatch`), used in
+#                              place of this variant's own; its `inst` has
+#                              `members.<variant>`
 #   packageOverrides."<name>@<version>" = { host = { env; envCapture; };
 #     target = { ... }; }      as breakbulk.instantiate takes them
 #   targetEnv = { };           the target spec's env (target units only)
@@ -61,6 +72,15 @@
 #   ws.doctests.<pkg>          doctest derivations
 #   ws.checks."test/<pkg>/<binary>", ."doctest/<pkg>"
 #                              enabled test runs and doctests, flat
+#   ws.planShares.<kind> = { key; member; }   for mkRepository's grouping:
+#                              plans of equal `key` (null: never shared)
+#                              can be one derivation; `member`, this
+#                              variant's part of it
+#   ws.mkBatch kind { <variant> = member; … }   that plan, with this
+#                              variant's settings: { plan; inst; }
+#   ws.commands.<kind>         the variant's Cargo commands of each plan
+#                              (lib/cargo-commands.nix), also of a plan
+#                              it shares
 #   ws.benchRuns.<pkg>.<binary>, ws.benchChecks   with `bench`: the bench
 #                              plan's runs, and the enabled ones
 #
@@ -135,6 +155,11 @@ pkgs:
   allFeatures ? false,
   featureUnification ? "selected",
   variant ? profile,
+  batchName ? name,
+  sharePlans ? true,
+  planned ? null,
+  variantSettings ? false,
+  batches ? { },
   # The `roots` option: `{ build; test; bench; doctests; }`, each a list
   # that replaces the prediction from the manifests, or null (or absent)
   # to keep it. build, test, bench: root names (`<pkg>/<kind>/<target>`);
@@ -386,9 +411,9 @@ let
   # (`canContain`), for the reason `overridesFor` gives: a view can name a
   # product (`sourceOverlay`).
   viewsFor =
-    kind:
+    reach:
     let
-      keep = lib.filterAttrs (_: v: canContain kind v.name) allViews;
+      keep = lib.filterAttrs (_: v: canContain reach v.name) allViews;
     in
     {
       workspace = lib.mapAttrs (_: v: v.src) keep;
@@ -460,8 +485,9 @@ let
       (placeholder "out")
     ];
   };
+  # Named after `batchName`: variants with the same views have one.
   predictOut = derivation {
-    name = "${name}-predicted-views";
+    name = "${batchName}-predicted-views";
     system = planningSystem;
     builder = "${planningTools.breakbulk-predict}/bin/breakbulk-predict";
     args = [
@@ -489,9 +515,9 @@ let
     ) "the predicted views of `${name}`" "${predictOut}/result.json"
   );
   predictedFor =
-    kind:
+    kind: reach:
     let
-      dirs = lib.attrNames (lib.filterAttrs (_: v: canContain kind v.name) allViews);
+      dirs = lib.attrNames (lib.filterAttrs (_: v: canContain reach v.name) allViews);
     in
     lib.mapAttrs
       (key: spec: {
@@ -694,9 +720,12 @@ let
     in
     if d == null then throw "breakbulk: the build machine has no dynamic-library path variable" else d;
 
-  plans = lib.mapAttrs (
-    kind: c:
+  # The plan of kind `kind` tracing `invocations`, named after `name'`
+  # (with `variantOption'` in the planner's messages).
+  planFor =
+    kind: invocations: name': variantOption':
     let
+      c = commands.${kind};
       p = planningLib.forPlan {
         inherit pkgs planningPkgs toolchain;
         planning = planningToolchain;
@@ -724,9 +753,10 @@ let
         wsDir
         spec
         trimPaths
-        variantOption
+        invocations
         ;
-      inherit (c) argv profile invocations;
+      variantOption = variantOption';
+      inherit (c) argv profile;
       target = planningTargetArg.arg;
       cargoConfig = cargoConfigFile;
       rustcWrapper = p.rustcWrapper or null;
@@ -735,9 +765,10 @@ let
       inherit (planningToolchain) cargo rustc;
       inherit capabilities;
       skeleton = skel;
-      name = "${name}-plan";
-    }
-  ) commands;
+      name = "${name'}-plan";
+    };
+  ownPlans = lib.mapAttrs (kind: c: planFor kind c.invocations name variantOption) commands;
+  plans = lib.mapAttrs (kind: p: if batches ? ${kind} then batches.${kind}.plan else p) ownPlans;
 
   captures = {
     host = envCapture.base {
@@ -865,11 +896,10 @@ let
       ${e.name} = (acc.${e.name} or [ ]) ++ map (d: lib.head (lib.splitString " " d)) e.dependencies;
     }
   ) { } entries;
-  reachableFrom = lib.mapAttrs (
-    kind: _:
-    let
-      sel = selectOf kind;
-    in
+  # What a selection (`[ ]`: the workspace) can contain, for `canContain`:
+  # null for everything.
+  reachable =
+    sel:
     if sel == [ ] then
       null
     else
@@ -880,77 +910,37 @@ let
             operator = x: map (n: { key = n; }) (lockDeps.${x.key} or [ ]);
           }
         )
-      )
-  ) commands;
-  canContain =
-    kind: n:
-    let
-      r = reachableFrom.${kind};
-    in
-    r == null || r ? ${n} || !(lockDeps ? ${n});
+      );
+  reachableFrom = lib.mapAttrs (kind: _: reachable (selectOf kind)) commands;
+  canContain = reach: n: reach == null || reach ? ${n} || !(lockDeps ? ${n});
   overridesFor =
-    kind: lib.filterAttrs (k: _: canContain kind (lib.head (lib.splitString "@" k))) (packageOverrides);
+    reach:
+    lib.filterAttrs (k: _: canContain reach (lib.head (lib.splitString "@" k))) (packageOverrides);
 
-  # The root wrappers are named after `<ws>-<triple>-<variant>` for the
-  # build plan, with `-<kind>` for the others (in dynamic-derivation mode
-  # the name of each plan's outer derivation).
-  instantiateWith =
-    kind: args:
-    let
-      all = args // {
-        inherit (pkgs) coreutils;
-        outerName = if kind == "build" then name else "${name}-${kind}";
-        doctests = lib.optionalAttrs (kind == "test" && !checking) (
-          lib.mapAttrs (
-            pkg: _:
-            testRuns.doctestConfig {
-              inherit pkgs runner;
-              packages = viewPackages;
-              hostRunner = hostTest.runner;
-            } pkg
-          ) predictedDoctests
-        );
-        docs = kind == "doc";
-        inherit nixFeatures;
-        # Products are made from the build plan only.
-        planProducts = if kind == "build" then planProducts else _: [ ];
-      };
-    in
-    if isDynamic then dynamic.instantiate (all // { inherit breakbulkDrv; }) else instantiate all;
-
-  inst =
+  # This variant's part of the instantiation of its plan of kind `kind`:
+  # its commands, the packages they select (`[ ]`: the workspace), its
+  # roots and doctests, and the name its root wrappers and plan-wide links
+  # are named after, `<ws>-<triple>-<variant>` for the build plan, with
+  # `-<kind>` for the others (in dynamic-derivation mode the name of each
+  # plan's outer derivation).
+  memberOf =
     kind:
-    instantiateWith kind {
-      breakbulkInstantiate = planningTools.breakbulk-instantiate;
-      inherit system planningSystem;
-      plan = "${plans.${kind}}/plan.json";
-      sources = {
-        inherit (viewsFor kind) workspace workspaceTargets;
-        inherit crates;
-        predicted = predictedFor kind;
-        inherit (viewsFor kind) removed fallbackRemoved;
-        wrapperConfig = wrapperConfigTrees;
-        inherit wrapperCargo;
-      }
-      # The build and doc plans have no test units; the bench plan's
-      # benches and harnesses in bench mode are.
-      // lib.optionalAttrs (kind == "test" || kind == "bench") {
-        inherit (viewsFor kind) workspaceTest workspaceTestTargets;
-      };
-      tools = unitTools;
-      host = {
-        envCapture = captures.host;
-        env = hostEnv;
-      };
-      target = {
-        envCapture = captures.target;
-        env = targetEnv;
-      };
-      overrides = overridesFor kind;
-      inherit remapScope sideFiles buildScriptHints;
-      wrapperConfigVar = if wrapperConfigTrees == { } then null else wrapperConfig.dirVar;
-      keepSourcePaths = sourcePaths == "keep";
-      inherit capabilities;
+    let
+      c = commands.${kind};
+    in
+    {
+      inherit (c) invocations packages;
+      outerName = if kind == "build" then name else "${name}-${kind}";
+      doctests = lib.optionalAttrs (kind == "test" && !checking) (
+        lib.mapAttrs (
+          pkg: _:
+          testRuns.doctestConfig {
+            inherit pkgs runner;
+            packages = viewPackages;
+            hostRunner = hostTest.runner;
+          } pkg
+        ) predictedDoctests
+      );
       roots =
         if checking || kind == "doc" then
           null
@@ -961,10 +951,184 @@ let
             inherit variant;
             names = rootNames.${kind} or null;
           };
-      name = "${name}-${kind}-units";
+      # Products are made from the build plan only.
+      planProducts = if kind == "build" then planProducts else _: [ ];
     };
-  # Each plan's instantiation, by kind.
-  insts = lib.mapAttrs (kind: _: inst kind) commands;
+
+  # instantiate's arguments for a plan of kind `kind` whose units can be
+  # the packages `reach` can contain, but those of its variants' parts.
+  instArgs = kind: reach: {
+    inherit (pkgs) coreutils;
+    docs = kind == "doc";
+    inherit nixFeatures;
+    breakbulkInstantiate = planningTools.breakbulk-instantiate;
+    inherit system planningSystem;
+    sources = {
+      inherit (viewsFor reach) workspace workspaceTargets;
+      inherit crates;
+      predicted = predictedFor kind reach;
+      inherit (viewsFor reach) removed fallbackRemoved;
+      wrapperConfig = wrapperConfigTrees;
+      inherit wrapperCargo;
+    }
+    # The build and doc plans have no test units; the bench plan's
+    # benches and harnesses in bench mode are.
+    // lib.optionalAttrs (kind == "test" || kind == "bench") {
+      inherit (viewsFor reach) workspaceTest workspaceTestTargets;
+    };
+    tools = unitTools;
+    host = {
+      envCapture = captures.host;
+      env = hostEnv;
+    };
+    target = {
+      envCapture = captures.target;
+      env = targetEnv;
+    };
+    overrides = overridesFor reach;
+    inherit remapScope sideFiles buildScriptHints;
+    wrapperConfigVar = if wrapperConfigTrees == { } then null else wrapperConfig.dirVar;
+    keepSourcePaths = sourcePaths == "keep";
+    inherit capabilities;
+  };
+  instantiateAny =
+    args:
+    if isDynamic then dynamic.instantiate (args // { inherit breakbulkDrv; }) else instantiate args;
+
+  # This variant's own instantiation of its plan of kind `kind`.
+  ownInst =
+    kind:
+    let
+      m = memberOf kind;
+    in
+    instantiateAny (
+      instArgs kind reachableFrom.${kind}
+      // {
+        plan = "${ownPlans.${kind}}/plan.json";
+        inherit (m)
+          roots
+          doctests
+          outerName
+          planProducts
+          ;
+        name = "${name}-${kind}-units";
+      }
+    );
+
+  # The plans of other variants of this workspace and target can be one
+  # derivation with this variant's when this key is equal ("Shared plans"
+  # in docs/src/explanation/internals/planner.md): the plan derivation
+  # without its commands, which has every setting the planner reads
+  # (kind, profile, mode, wrappers and their env, `cargoConfig`, the
+  # target spec and rustflags, the toolchain, the planning package set
+  # and store paths, `sourcePaths`, `docs.noDeps`); the toolchain file and
+  # the values instantiation gets but for the views, crate sources,
+  # package settings and doctest settings; the wrapper's config files;
+  # and, when a `variant.<v>` layer applies to some package's settings,
+  # the variant's name, since those settings make the views, package
+  # settings and doctest settings it leaves out. The doc plan's docs
+  # derivation documents every crate of the plan once: never shared.
+  batchKey =
+    kind:
+    let
+      i = ownInst kind;
+      covered =
+        k:
+        lib.any (p: lib.hasPrefix p k) [
+          "src:"
+          "test-src:"
+          "fell-back:"
+          "crate:"
+          "override:"
+          "doctest:"
+        ];
+    in
+    if !sharePlans || kind == "doc" || (planned != null && !(lib.elem kind planned)) then
+      null
+    else
+      builtins.hashString "sha256" (
+        builtins.unsafeDiscardStringContext (
+          builtins.toJSON {
+            plan = (planFor kind [ ] "breakbulk" null).drvPath;
+            toolchains = i.files.toolchainsFile;
+            inputs = lib.filterAttrs (k: _: !covered k) i.inputs;
+            wrapperConfig = lib.optionalAttrs (rustcWorkspaceWrapper != null) {
+              inherit (wrapperConfig) search dirVar workingDirFiles;
+            };
+            settings = if variantSettings then variant else null;
+          }
+        )
+      );
+  planShares = lib.mapAttrs (kind: _: {
+    key = batchKey kind;
+    member = memberOf kind;
+  }) commands;
+
+  # The plan of kind `kind` that the variants of `members` (by name, each
+  # its `planShares.<kind>.member`) share, with this variant's settings:
+  # their commands in the order of their names, and one instantiation with
+  # a member for each (instantiate's `members`).
+  mkBatch =
+    kind: members:
+    let
+      ids = lib.attrNames members;
+      counts = map (id: lib.length members.${id}.invocations) ids;
+      starts = lib.foldl' (acc: n: acc ++ [ (lib.last acc + n) ]) [ 0 ] counts;
+      plan = planFor kind (lib.concatMap (id: members.${id}.invocations) ids) batchName variantOption;
+      sels = map (id: members.${id}.packages) ids;
+      reach =
+        if lib.any (sel: sel == [ ]) sels then null else reachable (lib.unique (lib.concatLists sels));
+    in
+    {
+      inherit plan;
+      inst = instantiateAny (
+        instArgs kind reach
+        // {
+          plan = "${plan}/plan.json";
+          outerName = batchName;
+          name = "${batchName}-${kind}-units";
+          members = lib.listToAttrs (
+            lib.imap0 (
+              n: id:
+              let
+                m = members.${id};
+              in
+              lib.nameValuePair id {
+                invocations = lib.genList (j: lib.elemAt starts n + j) (lib.elemAt counts n);
+                inherit (m)
+                  roots
+                  doctests
+                  outerName
+                  planProducts
+                  ;
+                prefix =
+                  if lib.hasPrefix "${batchName}-" m.outerName then
+                    "${lib.removePrefix "${batchName}-" m.outerName}-"
+                  else
+                    throw "breakbulk: the variant `${id}` is named `${m.outerName}`, not after `${batchName}`";
+              }
+            ) ids
+          );
+        }
+      );
+    };
+
+  # Each plan's instantiation, by kind: this variant's own, or its member
+  # of a shared one.
+  insts = lib.mapAttrs (
+    kind: _:
+    if batches ? ${kind} then
+      let
+        i = batches.${kind}.inst;
+      in
+      i.members.${variant}
+      // {
+        inherit (i) unitsJson delivery;
+        outer = i.outer or null;
+      }
+    else
+      ownInst kind
+  ) commands;
   built = insts.build;
   tested = insts.test;
   benched = insts.bench;
@@ -1055,6 +1219,9 @@ in
     tools
     captures
     toolchainPaths
+    planShares
+    mkBatch
+    commands
     ;
   skeleton = skel;
   # What Cargo is given as `--target`.
@@ -1088,11 +1255,11 @@ in
     # Predicted views, by key. IFD mode only: in dynamic-derivation mode
     # the outer derivation makes them, and they are not known here.
     predicted = lib.optionalAttrs (delivery != "dynamic") (
-      lib.mapAttrs (_: p: p.value) (predictedFor "test")
+      lib.mapAttrs (_: p: p.value) (predictedFor "test" reachableFrom.test)
     );
     # What each predicted view narrows (breakbulk-predict's ViewSpec), by
     # key, in both modes.
-    predictedSpecs = lib.mapAttrs (_: p: p.spec) (predictedFor "test");
+    predictedSpecs = lib.mapAttrs (_: p: p.spec) (predictedFor "test" reachableFrom.test);
     inherit crates;
   };
   roots = built.roots;

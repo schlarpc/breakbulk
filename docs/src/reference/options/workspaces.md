@@ -2083,6 +2083,42 @@ list of string
 *Declared by:*
  - [lib/modules/workspaces\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/workspaces.nix)
 
+## `workspaces.<name>.variants.<name>.sharePlans`
+
+Whether this variant’s plans can be one derivation with other
+variants’ on the same target\. Variants whose plans differ
+only in [` packages `](\#workspacesnamevariantsnamepackages) and
+features share each plan derivation, one Cargo command per
+variant (or per package, with
+[` featureUnification = "package" `](\#workspacesnamevariantsnamefeatureunification))
+in it, and one instantiation; every product, unit, test run
+and check is the same derivation as from a plan of its own
+(“Shared plans” in the planner’s internals page says which
+settings must match)\. The doc plan is never shared\.
+
+` false ` gives the variant plans of its own\. A variant whose
+products another variant’s package settings name needs
+this: the shared plan would depend on itself\.
+[` breakbulk.variants.tools `](\.\./\.\./how-to/workspace-tools\.md) sets it\.
+
+*Type:*
+boolean
+
+*Default:*
+
+```nix
+true
+```
+
+*Example:*
+
+```nix
+false
+```
+
+*Declared by:*
+ - [lib/modules/workspaces\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/workspaces.nix)
+
 ## `workspaces.<name>.variants.<name>.sideFiles`
 
 Where a unit puts the files a wrapper (` rustcWrapper `,

@@ -143,6 +143,14 @@
 #                    derivation of a `packages = [ <pkg> ]` variant's;
 #                    `shared`'s cdylib is one root; a clippy and a
 #                    coverage variant in package mode build and run
+#   variants-shared-plans   castaway's variants (castaway-variants): the
+#                    build plans of the six build variants are one
+#                    derivation, as are the test plans of the default and
+#                    the two test-binary variants (five plans in all);
+#                    every unit, root unit, product, test binary, test
+#                    run, doctest and check is the derivation it is with
+#                    `sharePlans = false`; each variant's binaries have its
+#                    own features
 #   variants-clippy-strict   `variants.clippy { args = [ "-D" "clippy::len_zero" ]; }`
 #                    fails the member's clippy unit naming the lint
 #   variants-driver   a toy rustc driver (it writes `<stem>.side` beside
@@ -433,6 +441,34 @@ let
   drvsOf =
     repo: vName: kind:
     lib.mapAttrs (_: u: u.drvPath) (unitsOf repo vName kind);
+
+  # A plan's command line, with the variant's own Cargo commands as the
+  # planner's flags for one command, in place of every `--invocation` (a
+  # plan several variants share has every variant's).
+  planCommand =
+    inst: kind:
+    lib.concatStrings (
+      lib.filter builtins.isString (
+        builtins.split "--invocation '[^']*'" inst.plans.${kind}.drvAttrs.buildCommand
+      )
+    )
+    + " "
+    + lib.concatMapStringsSep " " (
+      i:
+      lib.escapeShellArgs (
+        lib.concatMap (f: [
+          "--features"
+          f
+        ]) i.features
+        ++ lib.optional i.allFeatures "--all-features"
+        ++ lib.optional i.noDefaultFeatures "--no-default-features"
+        ++ lib.concatMap (p: [
+          "-p"
+          p
+        ]) i.packages
+      )
+    ) inst.commands.${kind}.invocations
+    + " ";
 
   # lint-groups-priority's two workspaces with a clippy variant, with or
   # without predicted views for every member.
@@ -1017,6 +1053,76 @@ let
     }
   ];
 
+  # castaway-variants with castaway's variants: three feature sets of
+  # `app`, a variant of two packages and one of two binaries with a
+  # feature, two test-binary variants, clippy and coverage. Their build
+  # plans and their test plans share a derivation each; `own` gives every
+  # variant plans of its own.
+  castawayVariantsModule =
+    let
+      oneBuild = pkg: features: {
+        packages = [ pkg ];
+        noDefaultFeatures = true;
+        inherit features;
+        tests = false;
+      };
+      oneTestBinary = pkg: features: {
+        packages = [ pkg ];
+        noDefaultFeatures = true;
+        inherit features;
+        products = false;
+        testProfile = "release";
+        checks.tests = true;
+      };
+    in
+    {
+      workspaces.main = {
+        path = ".";
+        variantDefaults.profile = "dev";
+        variants = {
+          default.testProfile = "release";
+          kiosk = {
+            packages = [
+              "app"
+              "app-helper"
+            ];
+            tests = false;
+          };
+          tools = {
+            packages = [
+              "app-launcher"
+              "app-probe"
+            ];
+            noDefaultFeatures = true;
+            features = [ "app/gui" ];
+            tests = false;
+          };
+          portable = oneBuild "app" [ ];
+          bluetooth = oneBuild "app" [
+            "bluetooth"
+            "audio"
+          ];
+          audio = oneBuild "app" [ "audio" ];
+          gs-probe = oneTestBinary "proto" [ ];
+          mixer = oneTestBinary "pipeline" [ "audio" ];
+        };
+        imports = [
+          (breakbulk.variants.coverage {
+            variant = {
+              testProfile = "release";
+              products = false;
+            };
+          })
+          (breakbulk.variants.clippy { variant.profile = "release"; })
+        ];
+      };
+    };
+  castawayVariantsRepo = mkRepo (fixtures + "/castaway-variants") [ castawayVariantsModule ];
+  castawayVariantsOwn = mkRepo (fixtures + "/castaway-variants") [
+    castawayVariantsModule
+    { workspaces.main.variantDefaults.sharePlans = false; }
+  ];
+
   # --- embed ---------------------------------------------------------------------
 
   # A repository whose `host` workspace embeds the `payload` workspace's
@@ -1439,6 +1545,7 @@ in
       clippyHostFixed
       portFromCrane
       packageUnificationRepo
+      castawayVariantsRepo
       ;
     trimCc = trimCcRepo { };
     driver = driverRepo { };
@@ -2307,8 +2414,8 @@ in
         lib.concatMap
           (
             kind:
-            map (r: "${kind} ${r.kind} ${r.target} ${d i.${v}.units.${kind}.${r.unit}}") (
-              lib.filter (r: lib.hasInfix "/${p}#" r.package) (planOf v kind).roots
+            lib.mapAttrsToList (n: u: "${kind} ${n} ${if u == null then "unbuilt" else d u}") (
+              lib.filterAttrs (n: _: lib.hasPrefix "${p}/" n) i.${v}.rootUnits.${kind}
             )
           )
           [
@@ -2331,26 +2438,22 @@ in
             "base"
             "shared"
           ];
-      buildPlan = planOf "package" "build";
-      cdylibRoots = lib.filter (
-        x: lib.hasInfix "/shared#" x.package && x.kind == "cdylib"
-      ) buildPlan.roots;
+      commands = lib.length i.package.planShares.build.member.invocations;
+      cdylibRoots = lib.filter (lib.hasPrefix "shared/cdylib/") (lib.attrNames i.package.rootUnits.build);
       docPlan = planOf "package" "doc";
     in
     assert lib.assertMsg (onlyInPackage == [ ] && onlyInPerPackage == [ ])
       "variants-package-unification: units only in the package variant ${toString onlyInPackage}, only in the per-package variants ${toString onlyInPerPackage}";
     assert lib.assertMsg (differing == [ ]) "variants-package-unification: ${toString differing}";
-    assert lib.assertMsg (lib.length buildPlan.invocations == 4 && lib.length cdylibRoots == 1)
-      "variants-package-unification: ${
-        toString (lib.length buildPlan.invocations or 0)
-      } invocations, cdylib roots ${builtins.toJSON cdylibRoots}";
+    assert lib.assertMsg (commands == 4 && lib.length cdylibRoots == 1)
+      "variants-package-unification: ${toString commands} invocations, cdylib roots ${builtins.toJSON cdylibRoots}";
     assert lib.assertMsg (
       !(docPlan ? invocations)
     ) "variants-package-unification: the doc plan is one command";
     # `base` is selected in one command and a dependency in another, with
     # one `-C metadata`: one of its units has a command suffix.
     assert lib.assertMsg (lib.any (lib.hasInfix "~") (
-      lib.attrNames buildPlan.units
+      lib.attrNames i.package.units.build
     )) "variants-package-unification: no unit has a command suffix";
     assert lib.assertMsg (
       d t.default.packages.a != d t.package.packages.a
@@ -2388,6 +2491,134 @@ in
         cmp $packageA/bin/a $onlyA/bin/a
         cmp $packageB/bin/b $onlyB/bin/b
         cmp $packageShared/lib/libshared.so $onlyShared/lib/libshared.so
+        ls $coverageRun/profraw/*.profraw
+        mkdir -p $out
+        cp $TMPDIR/log $out/
+      '';
+
+  variants-shared-plans =
+    let
+      r = castawayVariantsRepo;
+      t = r.workspaces.main.target.${native}.variants;
+      d = x: builtins.unsafeDiscardStringContext x.drvPath;
+      # The plans each variant reads.
+      planned = {
+        default = [
+          "build"
+          "test"
+        ];
+        kiosk = [ "build" ];
+        tools = [ "build" ];
+        portable = [ "build" ];
+        bluetooth = [ "build" ];
+        audio = [ "build" ];
+        gs-probe = [ "test" ];
+        mixer = [ "test" ];
+        clippy = [
+          "build"
+          "test"
+        ];
+        coverage = [ "test" ];
+      };
+      deep =
+        v:
+        if lib.isDerivation v then
+          d v
+        else if builtins.isAttrs v then
+          lib.mapAttrs (_: deep) (removeAttrs v [ "enabled" ])
+        else
+          null;
+      # Every variant's derivations: its units, root units, products, test
+      # binaries, test runs and doctests, and every check.
+      outputsOf =
+        repo:
+        let
+          w = repo.workspaces.main;
+          ii = w.internal.instances.${native};
+        in
+        {
+          checks = lib.mapAttrs (_: d) repo.checks;
+          variants = lib.mapAttrs (
+            v: kinds:
+            let
+              vt = w.target.${native}.variants.${v};
+            in
+            {
+              units = lib.genAttrs kinds (k: lib.mapAttrs (_: d) ii.${v}.units.${k});
+              rootUnits = lib.genAttrs (lib.intersectLists kinds [
+                "build"
+                "test"
+              ]) (k: deep ii.${v}.rootUnits.${k});
+              allUnits = lib.genAttrs kinds (k: d ii.${v}.allUnits.${k});
+              packages = deep vt.packages;
+              tests = deep vt.tests;
+              testRuns = deep vt.testRuns;
+              doctests = deep vt.doctests;
+            }
+          ) planned;
+        };
+      shared = outputsOf r;
+      own = outputsOf castawayVariantsOwn;
+      plans = lib.unique (
+        lib.concatLists (
+          lib.mapAttrsToList (
+            v: kinds: map (k: d r.workspaces.main.internal.instances.${native}.${v}.plans.${k}) kinds
+          ) planned
+        )
+      );
+      planOf = v: k: d r.workspaces.main.internal.instances.${native}.${v}.plans.${k};
+      differing = lib.filter (n: shared.checks.${n} != own.checks.${n}) (lib.attrNames shared.checks);
+    in
+    assert lib.assertMsg (
+      lib.length plans == 5
+    ) "variants-shared-plans: ${toString (lib.length plans)} plans, not 5: ${toString plans}";
+    assert lib.assertMsg (lib.all (v: planOf v "build" == planOf "default" "build") [
+      "kiosk"
+      "tools"
+      "portable"
+      "bluetooth"
+      "audio"
+    ]) "variants-shared-plans: the build plans are not one";
+    assert lib.assertMsg (
+      planOf "gs-probe" "test" == planOf "default" "test"
+      && planOf "mixer" "test" == planOf "default" "test"
+    ) "variants-shared-plans: the test plans are not one";
+    assert lib.assertMsg (
+      lib.attrNames shared.checks == lib.attrNames own.checks && differing == [ ]
+    ) "variants-shared-plans: checks differ with plans of their own: ${toString differing}";
+    assert lib.assertMsg (
+      builtins.toJSON shared == builtins.toJSON own
+    ) "variants-shared-plans: a variant's derivations differ with plans of their own";
+    pkgs.runCommand "variants-shared-plans"
+      {
+        default = t.default.packages.app;
+        kiosk = t.kiosk.packages.app;
+        helper = t.kiosk.packages.app-helper;
+        portable = t.portable.packages.app;
+        bluetooth = t.bluetooth.packages.app;
+        audio = t.audio.packages.app;
+        probe = t.tools.packages.app-probe;
+        launcher = t.tools.packages.app-launcher;
+        gsProbe = t.gs-probe.tests.proto."example/gs-probe";
+        mixer = t.mixer.testRuns.pipeline.mixer;
+        mixerBin = t.mixer.tests.pipeline.mixer;
+        doctest = t.gs-probe.doctests.proto;
+        clippy = t.clippy.check;
+        coverageRun = t.coverage.testRuns.pipeline.mixer;
+      }
+      ''
+        set -euo pipefail
+        out1() { "$@" | tee -a $TMPDIR/log; }
+        [ "$(out1 $default/bin/app)" = "app nogui sync+time+fs 3" ]
+        [ "$(out1 $kiosk/bin/app)" = "app nogui sync+time+fs 3" ]
+        [ "$(out1 $helper/bin/app-helper)" = "helper app nogui sync+time+fs 3" ]
+        [ "$(out1 $portable/bin/app)" = "app nogui none 0" ]
+        [ "$(out1 $bluetooth/bin/app)" = "app nogui sync+time+net 3" ]
+        [ "$(out1 $audio/bin/app)" = "app nogui sync+time 2" ]
+        [ "$(out1 $probe/bin/app-probe)" = "probe app gui none 0" ]
+        [ "$(out1 $launcher/bin/app-launcher)" = "launcher none 0" ]
+        [ "$(out1 $gsProbe/bin/gs-probe)" = "gs-probe proto 1 none 0" ]
+        out1 $mixerBin/bin/mixer --nocapture | grep -x 'mixer pipeline multi 1'
         ls $coverageRun/profraw/*.profraw
         mkdir -p $out
         cp $TMPDIR/log $out/
@@ -2911,7 +3142,7 @@ in
       m = w.target.${musl};
       names = lib.attrNames (lib.filterAttrs (_: c: !(c.breakbulkCheckGroup or false)) repo.checks);
       under = prefix: lib.filter (lib.hasPrefix prefix) names;
-      planCmd = vName: kind: w.internal.instances.${native}.${vName}.plans.${kind}.drvAttrs.buildCommand;
+      planCmd = vName: planCommand w.internal.instances.${native}.${vName};
       selects =
         vName: kind: pkg:
         lib.hasInfix " -p ${lib.escapeShellArg pkg} " (planCmd vName kind);
@@ -3173,9 +3404,7 @@ in
       hackProfiles = lib.mapAttrs (_: _: "release") (
         lib.filterAttrs (n: _: lib.hasPrefix "hack-" n) w.internal.instances.${native}
       );
-      planCmd =
-        triple: vName: kind:
-        w.internal.instances.${triple}.${vName}.plans.${kind}.drvAttrs.buildCommand;
+      planCmd = triple: vName: planCommand w.internal.instances.${triple}.${vName};
       has =
         triple: vName: s:
         lib.hasInfix " ${s} " (planCmd triple vName "build");

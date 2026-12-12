@@ -516,8 +516,9 @@ let
   # of `packages`, planned on the build machine's triple only (also when
   # it is not one of the workspace's targets), and named the workspace's
   # `toolsVariant`, whose products are `repo.workspaces.<ws>.tools.<pkg>`.
-  # Not the default variant: a package's settings that name a product of
-  # the plan that builds that package make the plan depend on itself. Its
+  # Not the default variant, and with plans of its own (`sharePlans`): a
+  # package's settings that name a product of the plan that builds that
+  # package make the plan depend on itself. Its
   # products, test runs and benches stay out of repo.checks, and it traces
   # no test plan, unless `variant` or another definition says otherwise:
   # the default variant builds and tests the same packages.
@@ -537,6 +538,8 @@ let
           config = {
             inherit packages;
             targets = [ config.host.triple ];
+            # Other variants' package settings name its products.
+            sharePlans = lib.mkDefault false;
             tests = lib.mkDefault false;
             checks = {
               products = lib.mkDefault false;

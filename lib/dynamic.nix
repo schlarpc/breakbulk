@@ -26,6 +26,10 @@
 #                                evaluation time
 #   i.ifdUnits                   the same units through IFD mode (importing
 #                                units.json), for explainSharing only
+#   i.members.<id>               with `members` (instantiate's): each
+#                                variant's roots, doctests, docs, allUnits,
+#                                buildScriptRuns and ifdUnits, its wrappers
+#                                outputs of the one outer derivation
 #
 # The outer derivation runs `breakbulk-drv`, which runs the same
 # instantiation as IFD mode over the same input files, resolves each
@@ -102,9 +106,10 @@ let
       system,
       planningSystem ? system,
       plan,
-      roots,
+      roots ? null,
       doctests ? { },
       docs ? false,
+      members ? null,
       nixFeatures ? featureGates.standalone { dynamic = true; },
       ...
     }:
@@ -125,12 +130,16 @@ let
         featureGates.outputOf nixFeatures "the ${what} of `${outer.name}`" outer.${output}.outPath "out";
       # Without predicted roots (check plans) the outer
       # derivation has only its `units.drv` and `runs.drv` outputs.
-      predicted = if roots == null then [ ] else roots.roots;
-      full = outerOf {
-        inherit outerName docs;
-        roots = predicted;
-        doctests = lib.attrNames doctests;
-      };
+      predictedOf = m: if m.roots == null then [ ] else m.roots.roots;
+      fullOf =
+        m:
+        outerOf {
+          inherit outerName docs;
+          inherit (m) prefix;
+          roots = predictedOf m;
+          doctests = lib.attrNames m.doctests;
+        };
+      full = fullOf (lib.head base.memberList);
 
       # Predicted views are the outer derivation's to make (from their
       # specs), and whether each fell back its to say: their values in
@@ -185,23 +194,42 @@ let
             base.files.toolchainsFile
             "--overrides"
             base.files.overridesFile
-            "--roots"
-            base.files.rootsFile
+          ]
+          ++ (
+            if members == null then
+              [
+                "--roots"
+                base.files.rootsFile
+              ]
+            else
+              [
+                "--members"
+                base.files.membersFile
+              ]
+          )
+          ++ [
             "--values"
             (toFile "values.json" (toJSON valuesJson))
             "--predict"
             (toFile "predict.json" (toJSON predictJson))
+          ]
+          ++ lib.optionals (members == null) [
             "--outer"
             (toFile "outer.json" (toJSON full))
           ];
-          outputs =
-            lib.attrValues full.outputs
-            ++ lib.attrValues full.doctests
+          outputs = lib.concatMap (
+            m:
+            let
+              f = fullOf m;
+            in
+            lib.attrValues f.outputs
+            ++ lib.attrValues f.doctests
             ++ [
-              full.units
-              full.runs
+              f.units
+              f.runs
             ]
-            ++ lib.optional docs full.docs;
+            ++ lib.optional docs f.docs
+          ) base.memberList;
           BREAKBULK_INPUTS = context;
           requiredSystemFeatures = [ "builder-rpc-v0" ];
         }
@@ -211,35 +239,43 @@ let
         }
       );
 
-      shape = rootShape {
-        inherit
-          system
-          outerName
-          docs
-          ;
-        inherit (args) coreutils;
-        shell = args.tools.shell;
-        roots = predicted;
-        doctests = lib.attrNames doctests;
-        wrapperOf = _: outputOf;
-      };
+      memberOut =
+        m:
+        let
+          shape = rootShape {
+            inherit system docs;
+            inherit (m) outerName prefix;
+            inherit (args) coreutils;
+            shell = args.tools.shell;
+            roots = predictedOf m;
+            doctests = lib.attrNames m.doctests;
+            wrapperOf = _: outputOf;
+          };
+        in
+        {
+          inherit (shape)
+            roots
+            doctests
+            docs
+            allUnits
+            buildScriptRuns
+            ;
+          units = throw "breakbulk: unit derivations are not known at evaluation time in dynamic-derivation mode (repo.explainSharing reads them through IFD mode)";
+          # The unit derivations IFD mode would make: the same .drv paths
+          # as the outer derivation writes, except downstream of an
+          # embedded product. Only explainSharing uses them; reading them
+          # imports units.json.
+          ifdUnits = (if members == null then base else base.members.${m.id}).units;
+        };
     in
-    {
+    lib.optionalAttrs (members == null) (memberOut (lib.head base.memberList))
+    // lib.optionalAttrs (members != null) {
+      members = lib.listToAttrs (map (m: lib.nameValuePair m.id (memberOut m)) base.memberList);
+    }
+    // {
       inherit outer;
-      inherit (shape)
-        roots
-        doctests
-        docs
-        allUnits
-        buildScriptRuns
-        ;
       inherit (base) files inputs;
       delivery = "dynamic";
-      units = throw "breakbulk: unit derivations are not known at evaluation time in dynamic-derivation mode (repo.explainSharing reads them through IFD mode)";
-      # The unit derivations IFD mode would make: the same .drv paths as the
-      # outer derivation writes, except downstream of an embedded product.
-      # Only explainSharing uses them; reading them imports units.json.
-      ifdUnits = base.units;
       unitsJson = null;
     };
 in

@@ -17,6 +17,11 @@
 #   inst.unitsJson              the instantiate derivation (its output is
 #                               units.json)
 #
+# With `members` (a plan several variants' commands share): `inst.members.<id>`
+# has each variant's roots, doctests, docs, allUnits, buildScriptRuns,
+# units (by the keys its own commands give them), rootUnits, doctestDrvs
+# and wrappers, which are what a plan of its own commands gives.
+#
 # The instantiate derivation sees only names and tool paths, never a value
 # with string context: units.json names every input by key, and this file
 # substitutes the real value, with its context, for each key. So importing
@@ -174,6 +179,15 @@ rec {
       # configuration (testRuns.doctestConfig: `runners`, `args`, `env`,
       # `postRun`), which its rendered doctest names as input values.
       doctests ? { },
+      # A plan of several variants' commands: by id (a variant name), each
+      # `{ invocations; roots; doctests; outerName; prefix; planProducts; }`
+      # in place of the arguments of those names: its commands (indices
+      # into the plan's), its roots and doctests, the name its plan-wide
+      # links are named after, and what its wrappers' outputs start with
+      # (`outerName` here is what every wrapper's name starts with, so a
+      # member's are `<outerName>-<prefix><output>`). Null: the plan is
+      # one variant's.
+      members ? null,
       # Doc plans: the plan has a docs derivation.
       docs ? false,
       # The derivations made from this plan's roots, as a function of the
@@ -271,14 +285,44 @@ rec {
           // lib.optionalAttrs ((o.outDirRemove or [ ]) != [ ]) { inherit (o) outDirRemove; }
         ) overrides;
       });
-      rootsFile = toFile "roots.json" (toJSON roots);
-      rootList = if roots == null then [ ] else roots.roots;
-      outerFile = toFile "outer.json" (
-        toJSON (outerOf {
+      # Each member: one variant's with no id and every command without
+      # `members`.
+      memberList =
+        if members == null then
+          [
+            {
+              id = "";
+              invocations = null;
+              inherit
+                roots
+                doctests
+                outerName
+                planProducts
+                ;
+              prefix = "";
+            }
+          ]
+        else
+          lib.mapAttrsToList (id: m: m // { inherit id; }) members;
+      allDoctests = lib.foldl' (acc: m: acc // m.doctests) { } memberList;
+      rootListOf = m: if m.roots == null then [ ] else m.roots.roots;
+      outerJsonOf =
+        m:
+        outerOf {
           inherit outerName docs;
-          roots = rootList;
-          doctests = lib.attrNames doctests;
-        })
+          inherit (m) prefix;
+          roots = rootListOf m;
+          doctests = lib.attrNames m.doctests;
+        };
+      rootsFile = toFile "roots.json" (toJSON roots);
+      outerFile = toFile "outer.json" (toJSON (outerJsonOf (lib.head memberList)));
+      membersFile = toFile "members.json" (
+        toJSON (
+          map (m: {
+            inherit (m) id invocations roots;
+            outer = outerJsonOf m;
+          }) memberList
+        )
       );
 
       unitsJson = derivation {
@@ -295,14 +339,22 @@ rec {
           "--overrides"
           overridesFile
         ]
-        ++ lib.optionals (roots != null) [
-          "--roots"
-          rootsFile
-        ]
-        ++ [
-          "--outer"
-          outerFile
-        ];
+        ++ (
+          if members != null then
+            [
+              "--members"
+              membersFile
+            ]
+          else
+            lib.optionals (roots != null) [
+              "--roots"
+              rootsFile
+            ]
+            ++ [
+              "--outer"
+              outerFile
+            ]
+        );
       };
 
       json = fromJSON (
@@ -339,7 +391,7 @@ rec {
         # Each doctest's test configuration (lib.rs `keys::doctest`).
         // lib.concatMapAttrs (
           pkg: attrs: lib.mapAttrs' (k: v: lib.nameValuePair "doctest:${pkg}:${k}" v) attrs
-        ) doctests
+        ) allDoctests
         // lib.mapAttrs' (n: v: lib.nameValuePair "tool:${n}" v) tools
         // lib.concatMapAttrs (
           p: s:
@@ -419,43 +471,50 @@ rec {
           # wrappers link (`nodes`, whose keys are no unit ids).
           drvs = units // lib.mapAttrs (_: mkDrv) (json.nodes or { });
           wrappers = lib.mapAttrs (_: mkDrv) (json.wrappers or { });
-          shape = rootShape {
-            inherit
-              system
-              coreutils
-              outerName
-              docs
-              ;
-            roots = rootList;
-            shell = tools.shell;
-            doctests = lib.attrNames doctests;
-            wrapperOf =
-              _: what: output:
-              (wrappers.${output} or (throw "breakbulk: units.json has no wrapper for the ${what}")).outPath;
-          };
+          shapes = lib.listToAttrs (
+            map (
+              m:
+              lib.nameValuePair m.id (rootShape {
+                inherit
+                  system
+                  coreutils
+                  docs
+                  ;
+                inherit (m) outerName prefix;
+                roots = rootListOf m;
+                shell = tools.shell;
+                doctests = lib.attrNames m.doctests;
+                wrapperOf =
+                  _: what: output:
+                  (wrappers.${output} or (throw "breakbulk: units.json has no wrapper for the ${what}")).outPath;
+              })
+            ) memberList
+          );
         in
         {
           inherit
             units
             drvs
             wrappers
-            shape
+            shapes
             ;
         };
       inherit (substitute checkedInputs)
         units
         drvs
         wrappers
-        shape
+        shapes
         ;
       raw = substitute inputs;
 
       # The derivations no input may name, by name: the plan's roots and
-      # what is made from them (`planProducts`). Names are known without
-      # making a derivation, so a plan derivation is made (from `raw`)
-      # only when a value names a derivation of the same name.
+      # what is made from them (`planProducts`), every member's. Names are
+      # known without making a derivation, so a plan derivation is made
+      # (from `raw`) only when a value names a derivation of the same name.
       planDrvsByName = lib.groupBy (d: d.name) (
-        lib.attrValues raw.shape.roots ++ planProducts raw.shape.roots
+        lib.concatMap (
+          m: lib.attrValues raw.shapes.${m.id}.roots ++ m.planProducts raw.shapes.${m.id}.roots
+        ) memberList
       );
       # A key's value, or an error when its string context names an output
       # of one of the plan's derivations: dynamic-derivation mode's outer
@@ -483,34 +542,73 @@ rec {
         in
         if ofPlan == [ ] then v else throw (samePlanMessage key outerName (drvName (lib.head ofPlan)));
 
+      # What one member's keys in units.json start with.
+      at = id: if id == "" then "" else "${id}:";
+      under =
+        id: attrs:
+        lib.mapAttrs' (k: v: lib.nameValuePair (lib.removePrefix (at id) k) v) (
+          lib.filterAttrs (k: _: lib.hasPrefix (at id) k) attrs
+        );
+      memberOut =
+        m:
+        let
+          nodes = under m.id drvs;
+          own = if m.id == "" then units else lib.mapAttrs (_: k: units.${k}) json.members.${m.id};
+          shape = shapes.${m.id};
+        in
+        {
+          units = own;
+          # The unit derivations, under the name dynamic-derivation mode
+          # gives them (explainSharing).
+          ifdUnits = own;
+          # Test plans: each doctest derivation the wrappers link, by
+          # package (their attributes, for tests that run one by hand).
+          doctestDrvs = lib.mapAttrs' (k: d: lib.nameValuePair (lib.removePrefix "doctest:" k) d) (
+            lib.filterAttrs (k: _: lib.hasPrefix "doctest:" k) nodes
+          );
+          # Doc plans: the docs derivation the docs' wrapper links.
+          docsDrv = nodes.docs or null;
+          # Each root's unit output, or null for one Cargo did not build
+          # (its wrapper's `root`), for tests and debugging.
+          rootUnits = lib.mapAttrs (_: r: if r ? unit then units.${r.unit}.${r.output} else null) (
+            if m.id == "" then json.roots else under m.id json.roots
+          );
+          # The wrapper derivations, by the output name dynamic-derivation
+          # mode submits them as (`units.drv`, `<package>.<kind>.<target>.drv`),
+          # for tests.
+          wrappers =
+            let
+              o = outerJsonOf m;
+              names =
+                lib.attrValues o.outputs
+                ++ lib.attrValues o.doctests
+                ++ [
+                  o.units
+                  o.runs
+                ]
+                ++ lib.optional (o ? docs) o.docs;
+            in
+            lib.listToAttrs (
+              map (n: lib.nameValuePair (lib.removePrefix m.prefix n) wrappers.${n}) (
+                lib.filter (n: wrappers ? ${n}) names
+              )
+            );
+          inherit (shape)
+            roots
+            doctests
+            docs
+            allUnits
+            buildScriptRuns
+            ;
+        };
     in
-    {
-      inherit units unitsJson;
-      # The unit derivations, under the name dynamic-derivation mode gives
-      # them (explainSharing).
-      ifdUnits = units;
-      # Test plans: each doctest derivation the wrappers link, by package
-      # (their attributes, for tests that run one by hand).
-      doctestDrvs = lib.mapAttrs' (k: d: lib.nameValuePair (lib.removePrefix "doctest:" k) d) (
-        lib.filterAttrs (k: _: lib.hasPrefix "doctest:" k) drvs
-      );
-      # Doc plans: the docs derivation the docs' wrapper links.
-      docsDrv = drvs.docs or null;
-      # Each root's unit output, or null for one Cargo did not build (its
-      # wrapper's `root`), for tests and debugging.
-      rootUnits = lib.mapAttrs (_: r: if r ? unit then units.${r.unit}.${r.output} else null) json.roots;
-      # The wrapper derivations, by the output name dynamic-derivation mode
-      # submits them as (`units.drv`, `<package>.<kind>.<target>.drv`), for
-      # tests.
-      inherit wrappers;
+    lib.optionalAttrs (members == null) (memberOut (lib.head memberList))
+    // lib.optionalAttrs (members != null) {
+      members = lib.listToAttrs (map (m: lib.nameValuePair m.id (memberOut m)) memberList);
+    }
+    // {
+      inherit unitsJson;
       delivery = "ifd";
-      inherit (shape)
-        roots
-        doctests
-        docs
-        allUnits
-        buildScriptRuns
-        ;
       # For dynamic-derivation mode (lib/dynamic.nix), which runs the same
       # instantiation inside its outer derivation: the files given to
       # breakbulk-instantiate, and every input key's value with its context.
@@ -521,8 +619,11 @@ rec {
           toolchainsFile
           overridesFile
           rootsFile
+          outerFile
+          membersFile
           ;
       };
+      inherit memberList;
       inherit inputs;
       # The predicted views' specs by key, for dynamic-derivation mode's
       # outer derivation, which makes those views itself: `inputs` has
@@ -596,6 +697,7 @@ rec {
       roots,
       doctests,
       docs,
+      prefix ? "",
     }:
     {
       name = outerName;
@@ -605,14 +707,14 @@ rec {
           let
             n = rootName r;
           in
-          lib.nameValuePair n (outputName n)
+          lib.nameValuePair n "${prefix}${outputName n}"
         ) roots
       );
-      doctests = lib.genAttrs doctests (pkg: outputName "${pkg}/doctest");
-      units = "units.drv";
-      runs = "runs.drv";
+      doctests = lib.genAttrs doctests (pkg: "${prefix}${outputName "${pkg}/doctest"}");
+      units = "${prefix}units.drv";
+      runs = "${prefix}runs.drv";
     }
-    // lib.optionalAttrs docs { docs = "docs.drv"; };
+    // lib.optionalAttrs docs { docs = "${prefix}docs.drv"; };
 
   # What a plan's instantiation gives, from its wrappers, in both delivery
   # modes: each wrapper's output (`wrapperOf package what output`, a store
@@ -650,6 +752,8 @@ rec {
       doctests,
       docs,
       wrapperOf,
+      # What the wrappers' outputs start with (instantiate's `members`).
+      prefix ? "",
     }:
     let
       storeName = s: lib.replaceStrings [ "/" ] [ "-" ] s;
@@ -678,7 +782,7 @@ rec {
         r:
         let
           n = rootName r;
-          wrapper = wrapperOf r.package "root `${n}`" (outputName n);
+          wrapper = wrapperOf r.package "root `${n}`" "${prefix}${outputName n}";
         in
         derivation {
           name = storeName "${r.package}-${r.kind}${
@@ -718,7 +822,7 @@ rec {
       mkDoctest =
         pkg:
         let
-          wrapper = wrapperOf pkg "doctest of `${pkg}`" (outputName "${pkg}/doctest");
+          wrapper = wrapperOf pkg "doctest of `${pkg}`" "${prefix}${outputName "${pkg}/doctest"}";
         in
         derivation {
           name = storeName "${pkg}-doctest";
@@ -748,20 +852,20 @@ rec {
       docsOut = derivation {
         name = planWide "html";
         inherit system;
-        wrapper = wrapperOf null "docs" "docs.drv";
+        wrapper = wrapperOf null "docs" "${prefix}docs.drv";
         builder = shell;
         args = [
           "-c"
           ''${coreutils}/bin/ln -s "$wrapper/root" "$out"; exit $?''
         ];
       };
-      allRuns = link (planWide "build-script-runs") "runs" "runs.drv";
+      allRuns = link (planWide "build-script-runs") "runs" "${prefix}runs.drv";
     in
     {
       roots = lib.listToAttrs (map (r: lib.nameValuePair (rootName r) (mkRoot r)) roots);
       doctests = lib.genAttrs doctests mkDoctest;
       docs = if docs then docsOut else null;
-      allUnits = link (planWide "all-units") "units" "units.drv";
+      allUnits = link (planWide "all-units") "units" "${prefix}units.drv";
       buildScriptRuns = {
         runsFile = "${allRuns}/runs";
       };

@@ -83,7 +83,7 @@ else
     test-options test-threads required-features all-required nextest out-dir-walk
     source-paths-dwo source-paths-dwp
     crate-types dev-dep-features build-dep-leak bin-exe-not-built rlib-example
-    sys-native feature-unification package-unification clippy-conf test-cutoff
+    sys-native feature-unification package-unification castaway-variants clippy-conf test-cutoff
     multi-ws outside-reads own-view stamps missing-input test-only target-views named-paths predict-sources sources
     view-hints pkgid-short snapshots target-toolchain-std target-toolchain-own
     post-link product-meta source-paths trim-paths trim-paths-cc variants
@@ -248,37 +248,39 @@ for f in "${fixtures[@]}"; do
   ifd=$(readlink "$ifdBatch/build/$f")
 
   # Unit .drv paths: IFD mode's from units.json, dynamic mode's from the
-  # outer derivations' build logs, per workspace and plan kind. Units whose
-  # names match mayDiffer (downstream of an embedded product) may differ.
+  # outer derivations' build logs, per outer derivation: variants whose
+  # plans are one derivation have one outer derivation, which writes the
+  # units of all of them (by the plan's keys, their doctests under
+  # `<variant>:`), so it is compared with every unit of those variants, by
+  # .drv path. Units whose names match mayDiffer (downstream of an
+  # embedded product) may differ.
   ifdUnits=$(real "$(readlink "$ifdBatch/unitDrvs/$f")")
   mayDiffer=$(field "$WORK/batch/may-differ.json" "$f")
-  mapfile -t keys < <(python3 -c 'import json, sys; print("\n".join(sorted(json.load(open(sys.argv[1])))))' "$ifdUnits")
-  for key in "${keys[@]}"; do
-    outer=$(field "$WORK/batch/outer.json" "$f" "$key")
-    nixm log "$outer" | sed -n 's/^breakbulk-drv: wrote \([cr]-[^ ]*\|doctest:[^ ]*\|docs\) \(.*\)$/\1 \2/p' >"$WORK/units.dynamic"
-    if ! python3 - "$ifdUnits" "$key" "$WORK/units.dynamic" "$mayDiffer" <<'EOF'; then
+  mapfile -t outers < <(python3 -c 'import json, sys; print("\n".join(sorted(set(json.load(open(sys.argv[1]))[sys.argv[2]].values()))))' "$WORK/batch/outer.json" "$f")
+  for outer in "${outers[@]}"; do
+    nixm log "$outer" | sed -n 's/^breakbulk-drv: wrote \([^ ]*\) \(.*\)$/\1 \2/p' >"$WORK/units.dynamic"
+    if ! python3 - "$ifdUnits" "$WORK/batch/outer.json" "$f" "$outer" "$WORK/units.dynamic" "$mayDiffer" <<'EOF'; then
 import json, re, sys
-ifd = json.load(open(sys.argv[1]))[sys.argv[2]]
-dyn = dict(l.split(" ", 1) for l in open(sys.argv[3]).read().splitlines())
-may = re.compile(sys.argv[4]) if sys.argv[4] else None
+units, outers, fixture, outer, dynf, may = sys.argv[1:]
+may = re.compile(may) if may else None
+keys = sorted(k for k, o in json.load(open(outers))[fixture].items() if o == outer)
+ifd = {p for k in keys for p in json.load(open(units))[k].values()}
+def unit(key):
+    # A unit, a doctest or the docs, also under a variant's `<id>:`.
+    return re.fullmatch(r"(?:[^:]+:)?(?:[cr]-[^:]*|doctest:.*|docs)", key) and not re.match(r"(?:[^:]+:)?(?:stub|wrapper):", key)
+dyn = {l.split(" ", 1)[1] for l in open(dynf).read().splitlines() if unit(l.split(" ", 1)[0])}
 def name(p):
     return p.rsplit("/", 1)[-1].split("-", 1)[1]
-same, allowed, bad = 0, [], []
-for k in sorted(set(ifd) | set(dyn)):
-    a, b = ifd.get(k), dyn.get(k)
-    if a == b:
-        same += 1
-    elif a and b and may and may.search(name(a)) and may.search(name(b)):
-        allowed.append(name(a))
-    else:
-        bad.append(f"  {k}: IFD {a}\n  {' ' * len(k)}  dynamic {b}")
-label = f"{sys.argv[2]}: {same} unit .drv paths identical in both modes"
+same = ifd & dyn
+allowed = sorted({name(p) for p in ifd ^ dyn if may and may.search(name(p))})
+bad = sorted(f"  {'IFD' if p in ifd else 'dynamic'} only: {p}" for p in ifd ^ dyn if not (may and may.search(name(p))))
+label = f"{', '.join(keys)}: {len(same)} unit .drv paths identical in both modes"
 if allowed:
     label += f"; {len(allowed)} downstream of an embedded product differ, as expected ({', '.join(allowed)})"
 print(label, file=sys.stderr)
 # No unit matching is a failure, unless the plan has no units in either
 # mode (a test plan of packages that all set `test = false`).
-if bad or (same == 0 and (ifd or dyn)):
+if bad or (not same and (ifd or dyn)):
     print("FAIL: unit .drv paths differ:\n" + "\n".join(bad), file=sys.stderr)
     sys.exit(1)
 EOF

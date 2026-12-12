@@ -219,7 +219,7 @@ in
           # known only from its evaluated `target` and `variant` (a layer can
           # be a function of `package`), so each level extends the one above.
           walk =
-            room: ev: parents: rooms:
+            room: ev: parents: rooms: own:
             let
               of =
                 kind: key: offset:
@@ -227,10 +227,11 @@ in
                   rank = t.rank + offset * room;
                   inherit (t) module;
                 }) (lib.filter (t: lib.elem t.rank parents) (ev.config.${kind}.${key} or [ ]));
-              subs = of "target" triple 1 ++ of "variant" variant 2;
+              forVariant = of "variant" variant 2;
+              subs = of "target" triple 1 ++ forVariant;
             in
             if subs == [ ] then
-              { inherit ev rooms; }
+              { inherit ev rooms own; }
             else
               walk (room / 4)
                 (ev.extendModules {
@@ -243,17 +244,24 @@ in
                     inherit (t) rank;
                     room = room / 4;
                   }) subs
-                );
+                )
+                (own || forVariant != [ ]);
           r =
             if n == 0 then
               {
                 ev = base;
                 rooms = [ ];
+                own = false;
               }
             else
-              walk (1.0 / (4 * n)) base (lib.genList rankOf n) baseRooms;
+              walk (1.0 / (4 * n)) base (lib.genList rankOf n) baseRooms false;
         in
-        withRuns r.ev r.rooms;
+        withRuns r.ev r.rooms
+        // {
+          # Whether a `variant.<variant>` layer applies: without one, the
+          # settings are those of every variant on `triple` that has none.
+          variantLayers = r.own;
+        };
     in
     {
       inherit (base) config options;

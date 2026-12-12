@@ -371,6 +371,9 @@ let
     # One Cargo command per package (`featureUnification = "package"`),
     # with clippy and coverage variants of it.
     package-unification = products.packageUnificationRepo;
+    # castaway's variants: their build plans and their test plans one
+    # derivation each, so one outer derivation each.
+    castaway-variants = products.castawayVariantsRepo;
     # Nightly `resolver.feature-unification = "package"`.
     feature-unification = mkRepo "feature-unification" [
       oneWs
