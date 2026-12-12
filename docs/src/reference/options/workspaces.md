@@ -81,6 +81,34 @@ string
 *Declared by:*
  - [lib/modules/workspaces\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/workspaces.nix)
 
+## `workspaces.<name>.devShell.packages`
+
+Tools on the dev shell’s ` PATH `, with the toolchain\. A function
+of the build machine’s package set, or a list used as given\.
+Definitions concatenate\.
+
+The shell is a ` mkShell ` derivation, so a shell of your own can
+also take it through ` inputsFrom ` (it keeps the variables, which
+the shell hook sets) or change it with ` overrideAttrs `\.
+
+*Type:*
+(function that evaluates to a(n) list of package) or (list of package) convertible to it
+
+*Default:*
+
+```nix
+[ ]
+```
+
+*Example:*
+
+```nix
+p: [ p.cargo-nextest p.rust-cbindgen ]
+```
+
+*Declared by:*
+ - [lib/modules/workspaces\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/workspaces.nix)
+
 ## `workspaces.<name>.devShell.env`
 
 Variables for the dev shell, applied last, over everything the

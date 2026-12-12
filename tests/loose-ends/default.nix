@@ -452,7 +452,9 @@ let
       markerDrv = builtins.unsafeDiscardStringContext marker.drvPath;
       plainClosure = drvClosure plain;
       overClosure = drvClosure over;
-      plainHook = plain.shellHook;
+      # Without its context: the hook exports BB_X, naming the marker,
+      # and only its warnings are wanted here.
+      plainHook = builtins.unsafeDiscardStringContext plain.shellHook;
       # The warnings each shell's hook prints, as it starts.
       plainWant = lib.concatMapStrings (v: conflict v + "\n") [
         "BB_C"

@@ -2784,7 +2784,7 @@ in
       }
       ''
         [ "$target" = ${native} ]
-        export HOME=$TMPDIR CARGO_INCREMENTAL=1 CARGO_TARGET_DIR=x RUSTFLAGS=-g breakbulkOwnEnv=CARGO_BUILD_TARGET
+        export HOME=$TMPDIR CARGO_INCREMENTAL=1 CARGO_TARGET_DIR=x RUSTFLAGS=-g
         out_=$out
         eval "$shellHook" 2> warnings
         cat warnings
@@ -2819,6 +2819,37 @@ in
         [ -x "$linker" ]
         echo "$linker" > $out
       '';
+
+  # `devShell.packages` are inputs of the shell, and a shell of the user's
+  # that takes the dev shell through `inputsFrom` keeps its variables and
+  # the planner's linker (with its derivation), from the hook alone.
+  devshell-inputs-from =
+    let
+      shell =
+        (mkRepo (fixtures + "/stamps") [
+          (oneWs ".")
+          {
+            workspaces.main.devShell = {
+              packages = p: [ p.hello ];
+              env.BB_SHELL_PROBE = "probe";
+            };
+          }
+        ]).workspaces.main.devShell;
+      composed = pkgs.mkShell { inputsFrom = [ shell ]; };
+      linkerVar = "CARGO_TARGET_${lib.toUpper (lib.replaceStrings [ "-" ] [ "_" ] native)}_LINKER";
+    in
+    assert lib.assertMsg (lib.elem pkgs.hello shell.nativeBuildInputs)
+      "devshell-inputs-from: hello is not an input of the shell";
+    assert lib.assertMsg (lib.elem pkgs.hello composed.nativeBuildInputs)
+      "devshell-inputs-from: hello did not reach the composed shell";
+    pkgs.runCommand "devshell-inputs-from" { inherit (composed) shellHook; } ''
+      export HOME=$TMPDIR
+      eval "$shellHook"
+      [ "$CARGO_BUILD_TARGET" = ${native} ]
+      [ "$BB_SHELL_PROBE" = probe ]
+      [ -x "''$${linkerVar}" ]
+      touch $out
+    '';
 
   # #23: a build script that places a file next to the binaries (Cargo's
   # `target/<profile>`) gets the default `buildScriptFiles` check, which

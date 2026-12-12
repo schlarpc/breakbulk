@@ -1632,6 +1632,7 @@ let
             }) locks.${wsName}
           );
           shellEnv = ws.devShell.env;
+          extraPackages = ws.devShell.packages pkgs.buildPackages;
           targetEnv = lib.optionalAttrs (ws.devShell.target != null) (
             let
               t = targetCfgOf wsName ws.devShell.target;

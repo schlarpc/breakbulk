@@ -45,6 +45,10 @@
 #    The conflict warnings and cargo-env.json's own warnings are printed
 #    when the shell starts: a variable the planner's env sets is not a
 #    conflict, and that env is known only then.
+#  - `devShell.packages`, on PATH with the toolchain.
+#  - Everything above is also set by the shell hook, and the hook names
+#    the derivations its values need, because `mkShell { inputsFrom = [
+#    this ]; }` keeps only another shell's inputs and `shellHook`.
 #  - A warning, when the shell starts, for each variable in the user's
 #    environment that changes what Cargo builds but that the planner never
 #    sees: CARGO_* (except those that only affect output location, the
@@ -85,6 +89,8 @@
   # The store paths (strings with context) that cargo-env.json's values
   # name: the spec's linkers and rustflags.
   cargoEnvInputs ? [ ],
+  # devShell.packages, applied to the build machine's package set.
+  extraPackages ? [ ],
 }:
 let
   bt = import ./modules/types.nix { inherit lib; };
@@ -203,10 +209,13 @@ let
   ];
   # rustc first: a rustup-style cargo package has a rustc too, which a
   # target's toolchain with an added standard library wraps.
-  pkgsList = lib.unique [
-    toolchain.rustc
-    toolchain.cargo
-  ];
+  pkgsList = lib.unique (
+    [
+      toolchain.rustc
+      toolchain.cargo
+    ]
+    ++ extraPackages
+  );
   prefix = "breakbulk: the dev shell of workspace `${name}`: ";
 
   # cargo-env.json as shell lines, made when the shell's inputs are built:
@@ -230,12 +239,17 @@ pkgs.mkShell {
   buildInputs = inputs;
   strictDeps = true;
   env = ownEnv;
-  breakbulkOwnEnv = lib.concatStringsSep " " (lib.attrNames ownEnv);
   # The tool paths cargo-env.json names, built with the shell.
   breakbulkCargoEnvInputs = cargoEnvInputs;
+  # `env` above sets the same variables; the exports here are for a shell
+  # that takes this one through `inputsFrom`, which keeps only the hook.
   shellHook = ''
+    # Needed by the values cargo-env.json names: ${toString cargoEnvInputs}
+    ${lib.concatStrings (
+      lib.mapAttrsToList (var: value: "export ${var}=${lib.escapeShellArg value}\n") ownEnv
+    )}
     __breakbulk_warn() { echo "breakbulk: $*" >&2; }
-    __bb_own=" $breakbulkOwnEnv "
+    __bb_own=" ${lib.concatStringsSep " " (lib.attrNames ownEnv)} "
     __bb_planned=" "
     ${lib.optionalString (cargoEnvFile != null) ''
       # The planner's env (cargo-env.json), under devShell.env.

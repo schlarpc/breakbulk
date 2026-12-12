@@ -406,6 +406,25 @@ runs that fallback.
 Do not change the variables from items 3 and 4 unless you must. Then
 local Cargo builds with other flags than Nix does.
 
+Tools the project needs locally go in
+[`devShell.packages`](../reference/options/workspaces.md#workspacesnamedevshellpackages):
+
+```nix
+workspaces.main.devShell.packages = p: [ p.cargo-nextest p.rust-cbindgen ];
+```
+
+The shell is a `mkShell` derivation. A shell of your own can take it
+through `inputsFrom`, or change it with `overrideAttrs`, and keeps
+everything above: the shell's hook sets the variables too, and
+`inputsFrom` keeps another shell's hook.
+
+```nix
+devShells.default = pkgs.mkShell {
+  inputsFrom = [ repo.workspaces.main.devShell ];
+  packages = [ pkgs.just ];
+};
+```
+
 ## Source views
 
 A package's source is the package's directory plus its `extraSources`
