@@ -14,8 +14,7 @@ pub fn features() -> String {
     } else {
         set.join("+")
     };
-    let mut buf = itoa::Buffer::new();
-    format!("{set} {}", buf.format(set.len()))
+    format!("{set} {}", set.len())
 }
 
 /// How many features this copy was built with, for C callers.

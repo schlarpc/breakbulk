@@ -36,6 +36,7 @@ let
       toolchainFacts
       packageSettings
       cargoCommands
+      manifest
       ;
     featureGates = breakbulk.nixFeatures;
     targetTraitsLib = breakbulk.targetTraits;

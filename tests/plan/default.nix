@@ -250,6 +250,100 @@ let
       }
     ) goldenToolchains;
 
+  # `featureUnification = "package"` (package-unification): each command
+  # of the build and test plans, against the real `cargo build -p <pkg>
+  # -vv` (`cargo test --no-run -p <pkg> -vv`, and `cargo test -p <pkg>
+  # -vv` for the doctests) of that package alone, argv and env unit by
+  # unit (`breakbulk-plan-golden --env --invocation`), on nixpkgs' Cargo
+  # and goldenToolchains' 1.95 and nightly:
+  # `package-unification-golden[-<label>][-test]`.
+  packageGolden =
+    let
+      fixture = "package-unification";
+      one =
+        label: toolchain: kind:
+        let
+          ws = mk fixture {
+            inherit toolchain;
+            featureUnification = "package";
+          };
+          plan = "${ws.plans.${kind}}/plan.json";
+          invocations = (readPlan ws kind).invocations;
+        in
+        pkgs.runCommandCC "${fixture}-golden${lib.optionalString (label != null) "-${label}"}-${kind}"
+          {
+            nativeBuildInputs = [
+              toolchain.cargo
+              toolchain.rustc
+            ];
+          }
+          ''
+            export CARGO_HOME=$TMPDIR/cargo-home
+            cp -r --no-preserve=mode ${fixtures + "/${fixture}"} "$NIX_BUILD_TOP/skeleton"
+            cd "$NIX_BUILD_TOP/skeleton"
+            export RUSTC=${toolchain.rustc}/bin/rustc RUSTDOC=${toolchain.rustc}/bin/rustdoc
+            common=(--frozen --offline --config ${ws.vendor.configFile} --target ${target} --profile dev -vv)
+            if grep -q '"trimPathsDefault":true' ${plan}; then
+              common+=(--config 'profile.dev.trim-paths="all"')
+            fi
+            cargo metadata --format-version 1 --frozen --offline --config ${ws.vendor.configFile} \
+              > $TMPDIR/metadata.json
+            mkdir -p $out
+            ${lib.concatImapStrings (
+              n: inv:
+              let
+                i = toString (n - 1);
+                t = "$TMPDIR/t-${i}";
+              in
+              ''
+                args=(${lib.escapeShellArgs inv.args})
+                ${
+                  if kind == "build" then
+                    ''
+                      cargo build "''${args[@]}" "''${common[@]}" --config "build.target-dir=\"${t}\"" \
+                        > $out/${i}.stdout 2> $out/${i}.log || { cat $out/${i}.log; exit 1; }
+                      docs=()
+                    ''
+                  else
+                    ''
+                      cargo test --no-run "''${args[@]}" "''${common[@]}" --config "build.target-dir=\"${t}\"" \
+                        > $out/${i}.stdout 2> $out/${i}.log || { cat $out/${i}.log; exit 1; }
+                      cargo test "''${args[@]}" "''${common[@]}" --config "build.target-dir=\"${t}\"" \
+                        > $out/${i}.doc.stdout 2> $out/${i}.doc.log || { cat $out/${i}.doc.log; exit 1; }
+                      docs=(--doc-log $out/${i}.doc.log)
+                    ''
+                }
+                echo "invocation ${i}: ''${args[*]}" | tee -a $out/report
+                ${tools.breakbulk-plan}/bin/breakbulk-plan-golden --env --invocation ${i} "''${docs[@]}" \
+                  --plan ${plan} --log $out/${i}.log --target-dir ${t} \
+                  --metadata $TMPDIR/metadata.json | tee -a $out/report
+              ''
+            ) invocations}
+            [ ${toString (lib.length invocations)} = 3 ]
+          '';
+      on =
+        label: toolchain:
+        let
+          n = "${fixture}-golden${lib.optionalString (label != null) "-${label}"}";
+        in
+        {
+          ${n} = one label toolchain "build";
+          "${n}-test" = one label toolchain "test";
+        };
+    in
+    on null {
+      inherit (pkgs) cargo rustc;
+    }
+    // lib.concatMapAttrs on (
+      lib.filterAttrs (
+        l: _:
+        lib.elem l [
+          "1_95"
+          "nightly"
+        ]
+      ) goldenToolchains
+    );
+
   # A plan, read at evaluation time (IFD).
   readPlan =
     ws: kind:
@@ -1147,6 +1241,7 @@ in
         cp whole selected $out/
       '';
 }
+// packageGolden
 // goldenOn "walking-skeleton" { } { }
 // goldenOn "directives" {
   extraSources = lib.genAttrs directivesPackages (_: [ "../common" ]);
