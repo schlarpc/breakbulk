@@ -907,34 +907,38 @@ let
   # and for aarch64 with `toolchain` as the target's.
   a64 = "aarch64-unknown-linux-gnu";
   targetToolchainRepo =
-    toolchain:
-    mkRepo (fixtures + "/same-triple") [
-      (oneWs ".")
-      {
-        workspaces.main.targets = {
-          ${native} = { };
-          ${a64} = { };
-        };
-        targets = lib.genAttrs [ native a64 ] (_: {
-          env.BB_MARKER = "target-only";
-          rustflags = [
-            "--cfg"
-            "bb_marker_flag"
-          ];
-        });
-      }
-      { targets.${a64}.toolchain = toolchain; }
-    ];
-  # nixpkgs' aarch64 standard library, built by this nixpkgs' rustc.
+    toolchain: extra:
+    mkRepo (fixtures + "/same-triple") (
+      [
+        (oneWs ".")
+        {
+          workspaces.main.targets = {
+            ${native} = { };
+            ${a64} = { };
+          };
+          targets = lib.genAttrs [ native a64 ] (_: {
+            env.BB_MARKER = "target-only";
+            rustflags = [
+              "--cfg"
+              "bb_marker_flag"
+            ];
+          });
+        }
+        { targets.${a64}.toolchain = toolchain; }
+      ]
+      ++ extra
+    );
+  # nixpkgs' aarch64 standard library, built by this nixpkgs' rustc; a
+  # clippy variant, whose driver gets the added sysroot too.
   targetStd = targetToolchainRepo {
     std = pkgs.pkgsCross.aarch64-multiplatform.buildPackages.rustc.unwrapped;
-  };
+  } [ { workspaces.main.imports = [ (breakbulk.variants.clippy { }) ]; } ];
   # rust-overlay's 1.99 with aarch64's standard library, a rustc of its own.
   targetOwnRust = pkgs.rust-bin.stable."1.99.0".minimal.override { targets = [ a64 ]; };
   targetOwn = targetToolchainRepo {
     rustc = targetOwnRust;
     cargo = targetOwnRust;
-  };
+  } [ ];
   # rust-overlay's 1.99 with rust-src for the workspace, and the same
   # release's aarch64 standard library added.
   overlayRust = pkgs.rust-bin.stable."1.99.0".minimal.override { extensions = [ "rust-src" ]; };

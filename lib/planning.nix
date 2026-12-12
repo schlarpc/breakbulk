@@ -187,12 +187,14 @@ in
             "clippy"
           ])
           (
+            # Not the wrappers (clippy-driver): Cargo hashes the workspace
+            # wrapper's path into members' `-C metadata`, so a host unit
+            # keeps the one it was planned with.
             lib.filter (p: plain p.unit != plain p.planning) (storePaths {
               inherit
                 pkgs
                 planningPkgs
                 planning
-                extra
                 ;
               toolchain = host;
               sameNames = false;
