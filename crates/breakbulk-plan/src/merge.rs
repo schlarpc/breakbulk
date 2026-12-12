@@ -55,17 +55,29 @@ pub fn merge(plans: Vec<Plan>, args: &[Vec<String>]) -> Result<Plan, Error> {
         }
         let mut keys: BTreeMap<UnitId, UnitId> = BTreeMap::new();
         for id in dependencies_first(&plan.units) {
-            let mut u = plan.units[&id].clone();
-            rename_units(&mut u, &mut |r| keys[r].clone());
+            // A run names itself (its own `buildDirRemap`), under the key
+            // it gets.
+            let keyed = |k: &str| {
+                let mut u = plan.units[&id].clone();
+                rename_units(&mut u, &mut |r| {
+                    if *r == id {
+                        k.to_owned()
+                    } else {
+                        keys[r].clone()
+                    }
+                });
+                u
+            };
             let same = std::iter::once(id.clone())
                 .chain((1..i).map(|j| invocation_key(&id, j)))
-                .find(|k| merged.units.get(k) == Some(&u));
+                .find(|k| merged.units.get(k) == Some(&keyed(k)));
             let key = match same {
                 Some(k) => k,
                 None => {
+                    let kind = plan.units[&id].kind();
                     let k = if !merged.units.contains_key(&id) {
                         id.clone()
-                    } else if matches!(u.kind(), UnitKind::Doctest | UnitKind::Doc) {
+                    } else if matches!(kind, UnitKind::Doctest | UnitKind::Doc) {
                         // Keyed by package or by crate, not by Cargo's hash:
                         // two would be one wrapper, or one directory of the
                         // docs.
@@ -73,9 +85,9 @@ pub fn merge(plans: Vec<Plan>, args: &[Vec<String>]) -> Result<Plan, Error> {
                             "{} has the {} {id}, which an earlier invocation has differently; \
                              a plan has one {} per {}",
                             at(),
-                            u.kind(),
-                            u.kind(),
-                            if u.kind() == UnitKind::Doctest {
+                            kind,
+                            kind,
+                            if kind == UnitKind::Doctest {
                                 "package"
                             } else {
                                 "documented crate"
@@ -84,7 +96,7 @@ pub fn merge(plans: Vec<Plan>, args: &[Vec<String>]) -> Result<Plan, Error> {
                     } else {
                         invocation_key(&id, i)
                     };
-                    merged.units.insert(k.clone(), u);
+                    merged.units.insert(k.clone(), keyed(&k));
                     k
                 }
             };
@@ -289,5 +301,40 @@ mod tests {
 
         // One plan stays as it is.
         assert_eq!(merge(vec![a.clone()], &args[..1]).unwrap(), a);
+    }
+
+    #[test]
+    fn a_run_that_names_itself() {
+        let run = |v: &str| {
+            format!(
+                r#"{{ "kind": "run", "package": "{DEP}", "platform": "target",
+                  "program": [[{{ "out": "c-script", "output": "bin" }}]],
+                  "env": {{ "V": "{v}" }}, "cwd": {{ "src": "{DEP}", "rel": "" }},
+                  "buildDirRemap": {{ "r-dep-1": "/cargo/build-dir/x" }} }}"#
+            )
+        };
+        let with = |v: &str| {
+            plan(
+                &[
+                    ("c-script", compile(DEP, "build_script_build", "bin", "")),
+                    ("r-dep-1", run(v)),
+                ],
+                None,
+            )
+        };
+        let args = vec![vec!["-p".to_owned(), "dep".to_owned()]; 3];
+        let m = merge(vec![with("0"), with("1"), with("0")], &args).unwrap();
+        let keys: Vec<&str> = m.units.keys().map(String::as_str).collect();
+        assert_eq!(keys, ["c-script", "r-dep-1", "r-dep-1~1"]);
+        assert_eq!(
+            m.units["r-dep-1~1"]
+                .build_dir_remap
+                .keys()
+                .collect::<Vec<_>>(),
+            ["r-dep-1~1"]
+        );
+        assert!(m.invocations[2].units.contains("r-dep-1"));
+        validate(&m, &ValidationOptions::default()).unwrap();
+        assert_eq!(m.invocation_plan(1).units, with("1").units);
     }
 }

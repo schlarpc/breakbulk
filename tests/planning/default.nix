@@ -102,6 +102,12 @@ let
           fixture = "walking-skeleton";
           toolchain = _: { };
         };
+        # Plans of one Cargo command per package, whose units are merged.
+        package-unification = {
+          fixture = "package-unification";
+          toolchain = _: { };
+          modules = _: [ { workspaces.main.variants.default.featureUnification = "package"; } ];
+        };
         # The default variant's workspace wrapper is a package of the units'
         # set, given for the planning system in `toolchain.planning.paths`.
         wrapper = {
