@@ -653,6 +653,10 @@ rec {
     }:
     let
       storeName = s: lib.replaceStrings [ "/" ] [ "-" ] s;
+      # The plan-wide links are not named `<outerName>-<output>` like the
+      # wrappers they link, nor `<outerName>` like dynamic mode's outer
+      # derivation: build output would show two derivations of one name.
+      planWide = what: "${outerName}-${what}";
       # Each builder below ends with a builtin (`exit $?`), not the
       # coreutils command: bash runs the last command of `-c` in its own
       # place, coreutils close stdout and stderr just before they exit, and
@@ -742,7 +746,7 @@ rec {
           };
         };
       docsOut = derivation {
-        name = outerName;
+        name = planWide "html";
         inherit system;
         wrapper = wrapperOf null "docs" "docs.drv";
         builder = shell;
@@ -751,13 +755,13 @@ rec {
           ''${coreutils}/bin/ln -s "$wrapper/root" "$out"; exit $?''
         ];
       };
-      allRuns = link "${outerName}-runs" "runs" "runs.drv";
+      allRuns = link (planWide "build-script-runs") "runs" "runs.drv";
     in
     {
       roots = lib.listToAttrs (map (r: lib.nameValuePair (rootName r) (mkRoot r)) roots);
       doctests = lib.genAttrs doctests mkDoctest;
       docs = if docs then docsOut else null;
-      allUnits = link "${outerName}-units" "units" "units.drv";
+      allUnits = link (planWide "all-units") "units" "units.drv";
       buildScriptRuns = {
         runsFile = "${allRuns}/runs";
       };
