@@ -128,7 +128,9 @@ let
   # behind bintools-wrapper's ld-wrapper like the bintools' own `ld`. A
   # plain symlink (as stdenvAdapters.useMoldLinker adds mold, whose package
   # is wrapped already) would skip the wrapper: no rpaths. The unprefixed
-  # name is for a cross compiler, as useMoldLinker adds it.
+  # name is for a cross compiler, as useMoldLinker adds it. The script is
+  # `p.path + "/…"`, not `"${p.path}/…"`: interpolating `p.path` copies
+  # all of nixpkgs to the store, at every evaluation.
   withLld =
     p: cc: llvm:
     let
@@ -137,7 +139,9 @@ let
     cc.override {
       bintools = cc.bintools.override {
         extraBuildCommands = ''
-          wrap ${prefix}ld.lld ${p.path}/pkgs/build-support/bintools-wrapper/ld-wrapper.sh ${llvm.lld}/bin/ld.lld
+          wrap ${prefix}ld.lld ${
+            p.path + "/pkgs/build-support/bintools-wrapper/ld-wrapper.sh"
+          } ${llvm.lld}/bin/ld.lld
         ''
         + lib.optionalString (prefix != "") ''
           ln -s ${prefix}ld.lld $out/bin/ld.lld

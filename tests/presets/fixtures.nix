@@ -30,6 +30,10 @@
 #   debug-outputs     a plain Linux release plan: no unit and no `linked`
 #                     stage has a `debug` output
 #   msvc-debug-outputs  msvc release: every linked target unit has one
+#   no-nixpkgs-tree, msvc-no-nixpkgs-tree  a Linux and an msvc product
+#                     with rust-overlay's rustc: no nixpkgs tree in the
+#                     closure of the product's .drv (evaluation copies
+#                     none to the store)
 #   msvc-old-bindgen  bindgen 0.70.1 under the msvc preset with rustc 1.99
 #                     (LLVM 23): the bindings keep their layout
 #   cross-lto         linux { crossLanguageLto = true; }: the build
@@ -92,6 +96,35 @@ let
       mkdir -p $out
       printf '%s\n' "$report" > $out/report
     '';
+
+  # No nixpkgs tree in a product's build closure (the closure of its .drv,
+  # so nothing is built): a nixpkgs root interpolated into a string
+  # (`"${pkgs.path}/…"`) puts all of nixpkgs there, and evaluation copies
+  # it to the store each time. Not a timing check: whether that copy is
+  # slow depends on the Nix version and on how nixpkgs was fetched.
+  noNixpkgsTree =
+    name: drv:
+    pkgs.runCommand name
+      {
+        exportReferencesGraph = [
+          "graph"
+          (builtins.unsafeDiscardOutputDependency drv.drvPath)
+        ];
+      }
+      ''
+        set -euo pipefail
+        grep '^/nix/store/' graph | sort -u > paths
+        found=0
+        while read -r p; do
+          if [ -e "$p/pkgs/top-level/all-packages.nix" ]; then
+            echo "a nixpkgs tree in the closure of ${drv.name}: $p" >&2
+            found=1
+          fi
+        done < paths
+        [ "$found" = 0 ]
+        mkdir -p $out
+        wc -l < paths > $out/closure-size
+      '';
 
   discard = builtins.unsafeDiscardStringContext;
   fails = v: !(builtins.tryEval (builtins.deepSeq v v)).success;
@@ -651,6 +684,7 @@ let
         grep -qxF ${lib.escapeShellArg expect} $out
       '';
       msvc-x86_64-test = x.variants.default.testRuns.msvc-smoke."bin/msvc-smoke";
+      msvc-no-nixpkgs-tree = noNixpkgsTree "msvc-no-nixpkgs-tree" x.packages.msvc-smoke;
       # With debug info on, lld-link writes a PDB. It lands in
       # the product's `debug` output next to where the .exe sits in the
       # main one (bin/), not in the main output; the main output's closure
@@ -1769,6 +1803,11 @@ in
     presets-eval = presetsEval;
     presets-per-workspace = perWorkspace;
     debug-outputs = debugOutputsEval;
+    # rust-overlay's rustc on x86_64 Linux: the `lld` linker kind (nixpkgs'
+    # cc with lld) links target and host units.
+    no-nixpkgs-tree =
+      noNixpkgsTree "no-nixpkgs-tree"
+        linuxRelease.workspaces.main.target.${native}.packages.app;
     wasm-host-inputs = wasmHostInputsCheck;
     cross-lto = crossLtoCheck "cross-lto" crossLto;
     cross-lto-lld = crossLtoCheck "cross-lto-lld" crossLtoLld;
