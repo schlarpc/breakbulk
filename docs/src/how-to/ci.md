@@ -134,7 +134,7 @@ variant only:
 
 ```nix
 workspaces.main.imports = [
-  (breakbulk.variants.clippy { args = [ "-D" "warnings" ]; })
+  (breakbulk.lib.variants.clippy { args = [ "-D" "warnings" ]; })
 ];
 # `runtime` is a dependency and a build-dependency of `app`.
 packages.runtime.variant.clippy.forHost.env.CLIPPY_ARGS =

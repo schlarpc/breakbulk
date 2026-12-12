@@ -26,7 +26,10 @@ Modules receive these arguments:
 - `root`, the repository root as a path, for reading project files;
 - `repo`, the result itself, to use another workspace's product as an
   input (laziness makes the cycle harmless);
-- `breakbulk`, the library: presets, stage helpers, `xwinSdk`.
+- `breakbulk`, the library: presets, stage helpers, `xwinSdk`. Its
+  `lib` attribute is the library again, so `breakbulk.lib.presets.linux`
+  works both here and in `flake.nix`, where `breakbulk` is the flake
+  input. The documentation writes it that way everywhere.
 
 Package settings (`packages.<name>`, `memberDefaults`,
 `sysDefaults.*`) receive these and `package`, the package's lockfile
@@ -76,7 +79,7 @@ repo = {
     # The default target's (defaultTarget) default variant's:
     packages.<pkg>;          # a product: the build after the default stages
     docs;                    # `cargo doc`'s folder, or null
-    tools.<pkg>;             # the tools variant's products (breakbulk.variants.tools)
+    tools.<pkg>;             # the tools variant's products (breakbulk.lib.variants.tools)
     devShell;                # a shell matching the planner's Cargo invocation
     toolchain = { rustc; cargo; clippy; rustfmt; planning; };   # resolved
     vendor = { dir; configFile; cargoHome; };  # Cargo.lock's dependencies, for Cargo offline

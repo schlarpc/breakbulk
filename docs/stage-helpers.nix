@@ -77,15 +77,15 @@ in
 
   # Stage helpers
 
-  `breakbulk.stageHelpers` holds ready-made stages and checks. A helper
+  `breakbulk.lib.stageHelpers` holds ready-made stages and checks. A helper
   is the `run` of a stage or check. Use it as it is, or call it with
   options first:
 
   ```nix
   packages.app.stages.rpath = {
-    run = breakbulk.stageHelpers.patchelfRpath { libs = [ pkgs.vulkan-loader ]; };
+    run = breakbulk.lib.stageHelpers.patchelfRpath { libs = [ pkgs.vulkan-loader ]; };
   };
-  packages.app.checks.selfContained.run = breakbulk.stageHelpers.noStorePaths;
+  packages.app.checks.selfContained.run = breakbulk.lib.stageHelpers.noStorePaths;
   ```
 
   The options are module options. An unknown option fails at

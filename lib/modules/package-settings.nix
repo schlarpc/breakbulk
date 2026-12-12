@@ -184,7 +184,7 @@ let
           compiles do. `XDG_*` stay unset, so tools fall back to
           directories under `HOME`.
         - `coverage`, in the variant of
-          [`breakbulk.variants.coverage`](../presets.md#coverage) (its
+          [`breakbulk.lib.variants.coverage`](../presets.md#coverage) (its
           `memberDefaults.variant.<v>` layer): `LLVM_PROFILE_FILE` into
           `$TMPDIR/profraw`, which the run's `postRun` moves into
           `$out/profraw` when it passes.
@@ -281,7 +281,7 @@ let
         `packageSet`, the platform's package set or null.
 
         With [`ca`](repository.md#ca) (`repo.config.ca`) the default is
-        `strip = { run = breakbulk.stageHelpers.strip { buildId = false; }; }`.
+        `strip = { run = breakbulk.lib.stageHelpers.strip { buildId = false; }; }`.
         Workspace libraries keep real source paths and line tables in
         their debug info, so an edit to any file of such a library (a
         README, a function the test never calls) changes the bytes of
@@ -345,7 +345,7 @@ let
         (compiles and build-script runs). Values may be derivations,
         including the products of other plans: another workspace,
         target or variant (a binary of this workspace for this build:
-        [`breakbulk.variants.tools`](../../how-to/workspace-tools.md));
+        [`breakbulk.lib.variants.tools`](../../how-to/workspace-tools.md));
         not of the plan that builds this package, which would depend on
         itself. They are passed by reference, and only this package's
         units read them.

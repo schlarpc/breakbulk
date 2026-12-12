@@ -153,7 +153,7 @@ other file names still fails. A toolchain
 path is allowed when it holds a shared library the product loads, such as
 `libstd-*.so` with `-C prefer-dynamic`. To check sources only, set
 `packages.<name>.checks.noSourceReferences.run =
-breakbulk.stageHelpers.noSourceReferences { toolchain = [ ]; }`. To remove
+breakbulk.lib.stageHelpers.noSourceReferences { toolchain = [ ]; }`. To remove
 the check from a package, set `packages.<name>.checks.noSourceReferences =
 null`.
 
@@ -411,7 +411,7 @@ link, never the doctests. See
   Whether the result is reproducible depends on what the snippet puts
   in `$out`.
 - A coverage variant's runs
-  ([`breakbulk.variants.coverage`](../reference/presets.md#coverage))
+  ([`breakbulk.lib.variants.coverage`](../reference/presets.md#coverage))
   keep their profiles in `$out/profraw`, named
   by content. The counters themselves can differ between runs (hash
   seeds, timing), so coverage runs are outside the `--rebuild`

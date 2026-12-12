@@ -69,7 +69,7 @@ let
 
         Its `features` reach every variant as written. A variant that
         selects packages (`variants.<v>.packages`, such as the
-        package-scope runs of `breakbulk.variants.featurePowerset`) is
+        package-scope runs of `breakbulk.lib.variants.featurePowerset`) is
         planned with `-p <pkg> --features …`, which Cargo rejects when no
         selected package accepts a feature. A function module that reads
         the variant's `config.packages` can give such variants only what
@@ -117,7 +117,7 @@ let
             "build"
             "rustc-workspace-wrapper"
           ];
-          use = "set the variant's `rustcWorkspaceWrapper` (a clippy variant: `breakbulk.variants.clippy`)";
+          use = "set the variant's `rustcWorkspaceWrapper` (a clippy variant: `breakbulk.lib.variants.clippy`)";
         }
         {
           path = [
@@ -422,7 +422,7 @@ let
             `false` gives the variant plans of its own. A variant whose
             products another variant's package settings name needs
             this: the shared plan would depend on itself.
-            [`breakbulk.variants.tools`](../../how-to/workspace-tools.md) sets it.
+            [`breakbulk.lib.variants.tools`](../../how-to/workspace-tools.md) sets it.
           '';
         };
         mode = mkOption {
@@ -440,8 +440,8 @@ let
             `target.<triple>.variants.<v>.check` builds every unit and is in
             `repo.checks` (`checks.check`). A lint (clippy) or a coverage
             build is a preset over the other variant options:
-            [`breakbulk.variants.clippy`](../presets.md#clippy) and
-            [`breakbulk.variants.coverage`](../presets.md#coverage).
+            [`breakbulk.lib.variants.clippy`](../presets.md#clippy) and
+            [`breakbulk.lib.variants.coverage`](../presets.md#coverage).
           '';
         };
         rustflags = mkOption {
@@ -583,7 +583,7 @@ let
             Cargo starts `[<rustcWrapper>] <wrapper> <rustc> ARGS…` for
             members, so dependencies stay shared with a variant without
             it. Clippy's is clippy-driver
-            ([`breakbulk.variants.clippy`](../presets.md#clippy) sets it,
+            ([`breakbulk.lib.variants.clippy`](../presets.md#clippy) sets it,
             as `{ toolchain }: "''${toolchain.clippy}/bin/clippy-driver"`);
             `wrapperEnv` and `wrapperConfig` say what it reads.
           '';
@@ -660,7 +660,7 @@ let
             ([`host.triple`](#workspacesnamehosttriple)) when that is not
             one of the workspace's targets: the triple is then planned
             for the variants that name it, and no others
-            (`breakbulk.variants.tools` does this).
+            (`breakbulk.lib.variants.tools` does this).
           '';
         };
         target = mkOption {
@@ -707,7 +707,7 @@ let
             `true`: the whole workspace (`--workspace`). A list, or the
             exclude form: each traced with `-p`; features then name the
             selected packages' own features, as with `cargo build -p
-            <pkg> --features <f>` (`breakbulk.variants.featurePowerset`
+            <pkg> --features <f>` (`breakbulk.lib.variants.featurePowerset`
             makes such variants with `scope = "package"`). `false`:
             nothing, no plan is traced. Cargo resolves the features of
             the selected packages together, so a dependency they share
@@ -767,7 +767,7 @@ let
               `<ws>/<triple>/` for the default variant,
               `<ws>/<triple>/variant-<v>/` for the others. A product
               whose roots Cargo all skipped (required features) is left
-              out. Variants made by `breakbulk.variants.featurePowerset`
+              out. Variants made by `breakbulk.lib.variants.featurePowerset`
               set this, `tests` and `benches` to `false` with
               `lib.mkDefault`, so any plain definition, such as one in its
               `variant`, overrides it.
@@ -1081,7 +1081,7 @@ let
                       inherit pkgs planningPkgs;
                       inherit (config) toolchain;
                     }).facts;
-                defaultText = lib.literalMD "the build machine's linker of kind `linkerKind` (`breakbulk.presetHelpers.chooseLinker`)";
+                defaultText = lib.literalMD "the build machine's linker of kind `linkerKind` (`breakbulk.lib.presetHelpers.chooseLinker`)";
                 description = ''
                   The linker of the workspace's host units (build
                   scripts, proc macros and their dependencies), in every
@@ -1250,7 +1250,7 @@ let
             (`{ }`) is always defined, merged with yours: adding
             `variants.clippy` keeps it, and `variants.default.profile`
             changes it. For a feature matrix, import
-            `breakbulk.variants.featurePowerset { … }` in
+            `breakbulk.lib.variants.featurePowerset { … }` in
             `workspaces.<ws>.imports`
             ([feature matrices](../../how-to/feature-matrix.md)).
           '';
@@ -1264,7 +1264,7 @@ let
             The variant whose products on the build machine's triple
             ([`host.triple`](#workspacesnamehosttriple)) are the
             workspace's `tools.<pkg>`: binaries for other packages'
-            builds to run or embed. `breakbulk.variants.tools { … }` sets
+            builds to run or embed. `breakbulk.lib.variants.tools { … }` sets
             it ([use a workspace binary in another package's
             build](../../how-to/workspace-tools.md)).
           '';
@@ -1625,7 +1625,7 @@ in
       gets one workspace, `default`, at the root, so `mkRepository` needs
       no modules; declaring any workspace turns that default off. A
       definition is a module of the workspace's options, so it can have
-      `imports`, such as `breakbulk.variants.featurePowerset { … }`.
+      `imports`, such as `breakbulk.lib.variants.featurePowerset { … }`.
     '';
   };
 

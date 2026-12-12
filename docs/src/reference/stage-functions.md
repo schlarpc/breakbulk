@@ -81,14 +81,14 @@ attributes:
 | `stageOrder` | checks | The stage names after `linked`, in order. |
 | `checkName` | checks | The name the check runs under in `checks`. A failure message names it, since a check may run a helper under another name. |
 
-A product made with `breakbulk.mkProduct` directly has
+A product made with `breakbulk.lib.mkProduct` directly has
 `name`, `sourcePaths` and `toolchainPaths` (empty unless given),
 `sourceViewName`,
 `linkedDebug`, `earlierDebug`, `debugSplit`, `stageOrder` and `checkName` as above,
 and the attributes of its `info` argument. The `wasmBindgen` stage
 matches the CLI from `info.lockfile` when there is no `info.wasmBindgen`,
 or from `lockEntries`, a lockfile's parsed entries
-(`breakbulk.lockfile.read`), when there is no `lockfile` either. Without
+(`breakbulk.lib.lockfile.read`), when there is no `lockfile` either. Without
 `info.package` the metadata helpers have no defaults. Its stages get
 the `target` its caller passes, `{ }` by default; the helpers then use
 the traits of the platform `pkgs` builds for.
@@ -119,7 +119,7 @@ For wasmtime's C API crate, `metadata.json` reads:
  "out":"/nix/store/…-wasmtime-c-api-impl-50.0.1-build-run/…/out"}
 ```
 
-`breakbulk.stageHelpers.buildScriptLookups` takes the stage arguments
+`breakbulk.lib.stageHelpers.buildScriptLookups` takes the stage arguments
 and returns bash lines that define three shell functions. They read
 the runs when the stage builds, so they work the same in both delivery
 modes.
@@ -140,7 +140,7 @@ packages.app.stages.headers = {
   run = { input, pkgs, ... }@args:
     pkgs.runCommand "app-headers" { } ''
       set -euo pipefail
-      ${breakbulk.stageHelpers.buildScriptLookups args}
+      ${breakbulk.lib.stageHelpers.buildScriptLookups args}
       cp -RL ${input} $out
       chmod -R u+w $out
       include=$(buildScriptMetadata wasmtime-c-api include)
@@ -150,5 +150,5 @@ packages.app.stages.headers = {
 ```
 
 The [`buildScriptPath`](stage-helpers.md#buildscriptpath) helper makes
-this stage from its options. A product made with `breakbulk.mkProduct`
+this stage from its options. A product made with `breakbulk.lib.mkProduct`
 directly has the runs when its `info` has `buildScriptFlags`.

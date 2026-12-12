@@ -40,7 +40,7 @@ any other stages:
 ```nix
 packages.app.stages = {
   wrap = { after = "install"; run = …; };
-  zip  = { after = "wrap"; run = breakbulk.stageHelpers.deterministicZip; };
+  zip  = { after = "wrap"; run = breakbulk.lib.stageHelpers.deterministicZip; };
 };
 ```
 
@@ -67,7 +67,7 @@ no options you need (`deterministicZip`) is used as is:
 
 ```nix
 packages.app.stages.rpath = {
-  run = breakbulk.stageHelpers.patchelfRpath { libs = [ pkgs.vulkan-loader ]; };
+  run = breakbulk.lib.stageHelpers.patchelfRpath { libs = [ pkgs.vulkan-loader ]; };
 };
 ```
 
@@ -88,7 +88,7 @@ for dependents, where it has some:
 ```nix
 packages.wasmtime-c-api.stages.headers = {
   after = "install";
-  run = breakbulk.stageHelpers.buildScriptPath {
+  run = breakbulk.lib.stageHelpers.buildScriptPath {
     links = "wasmtime-c-api"; key = "include"; to = "include";
   };
 };

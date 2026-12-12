@@ -640,7 +640,7 @@ let
           };
           inherit pkgs;
         }).stanza;
-      expected = "packages.p.stages.buildScriptFiles = { after = \"splitDebug\"; before = \"install\"; run = breakbulk.stageHelpers.buildScriptFiles { }; };";
+      expected = "packages.p.stages.buildScriptFiles = { after = \"splitDebug\"; before = \"install\"; run = breakbulk.lib.stageHelpers.buildScriptFiles { }; };";
     };
     testCheckOnMissingStage = {
       expr =
@@ -1345,11 +1345,11 @@ in
         grep -qF '"Source paths and debug information"' $log
         grep -qF 'explanation/products.html#source-paths-and-debug-information' $log
         if grep -qF 'design' $log; then echo "message names the design document"; exit 1; fi
-        grep -qxF 'Check sources only: packages.hello-unsplit.checks.noSourceReferences.run = breakbulk.stageHelpers.noSourceReferences { toolchain = [ ]; };' $log
+        grep -qxF 'Check sources only: packages.hello-unsplit.checks.noSourceReferences.run = breakbulk.lib.stageHelpers.noSourceReferences { toolchain = [ ]; };' $log
         test "$(tail -n1 $log)" = 'or, when hello-unsplit may reference them: packages.hello-unsplit.checks.noSourceReferences = null;'
         # Under another name, the message names that name.
         log=$renamedFails/testBuildFailure.log
-        grep -qxF 'Check sources only: packages.hello-unsplit.checks.sourcesOnly.run = breakbulk.stageHelpers.noSourceReferences { toolchain = [ ]; };' $log
+        grep -qxF 'Check sources only: packages.hello-unsplit.checks.sourcesOnly.run = breakbulk.lib.stageHelpers.noSourceReferences { toolchain = [ ]; };' $log
         test "$(tail -n1 $log)" = 'or, when hello-unsplit may reference them: packages.hello-unsplit.checks.sourcesOnly = null;'
         touch $out
       '';

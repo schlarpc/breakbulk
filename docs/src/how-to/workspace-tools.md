@@ -7,12 +7,12 @@ workspace's own `packages`.
 
 ## Declare the tools
 
-Import `breakbulk.variants.tools` in the workspace, with the packages
+Import `breakbulk.lib.variants.tools` in the workspace, with the packages
 other builds use:
 
 ```nix
 workspaces.main.imports = [
-  (breakbulk.variants.tools { packages = [ "codegen" ]; })
+  (breakbulk.lib.variants.tools { packages = [ "codegen" ]; })
 ];
 ```
 
@@ -72,7 +72,7 @@ The variant uses the `release` profile, as every variant does. Change it,
 or any other variant setting, with `variant`:
 
 ```nix
-(breakbulk.variants.tools {
+(breakbulk.lib.variants.tools {
   packages = [ "codegen" "fixtures-server" ];
   variant.profile = "dev";
 })

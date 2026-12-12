@@ -32,7 +32,7 @@ workspaces.main.variants.lint = {
 ```
 
 `target.<triple>.variants.lint.check` builds every unit and is in
-`repo.checks`. [`breakbulk.variants.clippy`](../reference/presets.md#clippy)
+`repo.checks`. [`breakbulk.lib.variants.clippy`](../reference/presets.md#clippy)
 is this setup with clippy-driver as the workspace wrapper, plus clippy's
 arguments and configuration files, made of the options below.
 

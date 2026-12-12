@@ -74,8 +74,8 @@ let
           throw "breakbulk.presets.darwin: Mac build machines are not supported yet (issue #13)"
         else
           throw ''
-            breakbulk.presets.darwin: building ${triple} on ${pkgs.stdenv.buildPlatform.system} needs the macOS SDK as `sdk`: a package, or a version for breakbulk.appleSdk, e.g.
-              breakbulk.presets.darwin { sdk = breakbulk.appleSdk { pkgs = <nixpkgs that allows it as unfree>; version = "14.4"; }; }
+            breakbulk.presets.darwin: building ${triple} on ${pkgs.stdenv.buildPlatform.system} needs the macOS SDK as `sdk`: a package, or a version for breakbulk.lib.appleSdk, e.g.
+              breakbulk.lib.presets.darwin { sdk = breakbulk.lib.appleSdk { pkgs = <nixpkgs that allows it as unfree>; version = "14.4"; }; }
             Apple's Xcode and Apple SDKs Agreement (https://www.apple.com/legal/sla/docs/xcode.pdf) authorizes the SDK only on Apple-branded computers, so breakbulk does not fetch it on another machine by default: passing it is your own licence decision.''
       )
     else if builtins.isString sdk then

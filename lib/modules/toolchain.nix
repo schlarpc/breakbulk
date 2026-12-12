@@ -84,7 +84,7 @@ in
           );
           description = ''
             clippy (with `bin/clippy-driver`), for clippy variants
-            ([`breakbulk.variants.clippy`](../presets.md#clippy)).
+            ([`breakbulk.lib.variants.clippy`](../presets.md#clippy)).
             It must be built for the same rustc: planning compares
             `clippy-driver <rustc> --print sysroot` with rustc's
             sysroot and fails when they differ. The default is
@@ -223,7 +223,7 @@ in
                     clang, lld-link, llvm-ar) are of this release.
                     `null`: nixpkgs' rustc's own `llvmPackages`, else
                     breakbulk's table of Rust releases
-                    (`breakbulk.llvmVersions`), else `rustc -vV`.
+                    (`breakbulk.lib.llvmVersions`), else `rustc -vV`.
                   '';
                 };
                 llvmPackages = fact "llvmPackages" sameRustc // {
@@ -298,7 +298,7 @@ in
           description = ''
             Facts about this toolchain that breakbulk would
             otherwise read from its attributes, its own tables or
-            the toolchain itself (`breakbulk.toolchainFacts.of`).
+            the toolchain itself (`breakbulk.lib.toolchainFacts.of`).
             Set one only for a source-built, forked or patched
             toolchain those misjudge; `null` keeps breakbulk's own
             answer. Presets read the result as `toolchain.facts`${

@@ -893,7 +893,7 @@ let
                  table `lib/wasm-bindgen-hashes.nix` has its hashes.
               4. Otherwise evaluation fails, naming the version. Pass
                  the CLI here, for example
-                 `breakbulk.wasmBindgen.forVersion { inherit pkgs;
+                 `breakbulk.lib.wasmBindgen.forVersion { inherit pkgs;
                  version = "X.Y.Z"; hashes."X.Y.Z" = { hash = …;
                  cargoHash = …; }; }`.
             '';
@@ -1712,7 +1712,7 @@ let
           ```nix
           packages.app.stages.removeSourceReferences = {
             after = "splitDebug";
-            run = breakbulk.stageHelpers.removeSourceReferences;
+            run = breakbulk.lib.stageHelpers.removeSourceReferences;
           };
           ```
 
@@ -2039,7 +2039,7 @@ let
           ...
         }:
         let
-          stanza = "packages.${product.name}.stages.buildScriptFiles = { ${beforeInstallPosition "buildScriptFiles" product}run = breakbulk.stageHelpers.buildScriptFiles { }; };";
+          stanza = "packages.${product.name}.stages.buildScriptFiles = { ${beforeInstallPosition "buildScriptFiles" product}run = breakbulk.lib.stageHelpers.buildScriptFiles { }; };";
           removal = removeCheckLine "buildScriptFiles" product "does not need them at run time";
         in
         pkgs.runCommand "${product.name}-build-script-files" { inherit stanza removal; } ''
@@ -2169,12 +2169,12 @@ let
             # imports ("DLL Name:").
             binutils = pkgs.buildPackages.binutils-unwrapped;
             allowedIn = concatStringsSep "\n" allowedIn;
-            narrowing = "packages.${product.name}.checks.${checkName}.run = breakbulk.stageHelpers.noSourceReferences { toolchain = [ ]; };";
+            narrowing = "packages.${product.name}.checks.${checkName}.run = breakbulk.lib.stageHelpers.noSourceReferences { toolchain = [ ]; };";
             scrub =
               if scrubbing then
-                "packages.${product.name}.stages.removeSourceReferences.run = breakbulk.stageHelpers.removeSourceReferences { sources = [ <the paths that name them> ]; };"
+                "packages.${product.name}.stages.removeSourceReferences.run = breakbulk.lib.stageHelpers.removeSourceReferences { sources = [ <the paths that name them> ]; };"
               else
-                "packages.${product.name}.stages.removeSourceReferences = { ${beforeInstallPosition "removeSourceReferences" product}run = breakbulk.stageHelpers.removeSourceReferences; };";
+                "packages.${product.name}.stages.removeSourceReferences = { ${beforeInstallPosition "removeSourceReferences" product}run = breakbulk.lib.stageHelpers.removeSourceReferences; };";
             removal = removeCheckLine "noSourceReferences" product "may reference them";
           }
           ''
@@ -2342,11 +2342,11 @@ let
           allowed = mkOption {
             type = types.listOf types.str;
             default = glibcLibraries;
-            defaultText = literalExpression "breakbulk.stageHelpers.glibcLibraries";
-            example = literalExpression "breakbulk.stageHelpers.glibcLibraries ++ breakbulk.stageHelpers.gccRuntimeLibraries ++ [ \"libz.so.1\" ]";
+            defaultText = literalExpression "breakbulk.lib.stageHelpers.glibcLibraries";
+            example = literalExpression "breakbulk.lib.stageHelpers.glibcLibraries ++ breakbulk.lib.stageHelpers.gccRuntimeLibraries ++ [ \"libz.so.1\" ]";
             description = ''
               Shell glob patterns of the sonames a file may need.
-              `breakbulk.stageHelpers.glibcLibraries` lists glibc's own
+              `breakbulk.lib.stageHelpers.glibcLibraries` lists glibc's own
               libraries in every release since 2.17 and its dynamic
               loaders; `gccRuntimeLibraries` lists `libgcc_s.so.1` and
               `libstdc++.so.6`, which manylinux's policy also allows.

@@ -959,13 +959,13 @@ let
     else if traits.isUefi then
       name "uefi"
     else if traits.isMsvc then
-      choose "`breakbulk.presets.windows { sdk = breakbulk.xwinSdk { … }; }` (the MSVC CRT and Windows SDK)"
+      choose "`breakbulk.lib.presets.windows { sdk = breakbulk.lib.xwinSdk { … }; }` (the MSVC CRT and Windows SDK)"
     else if traits.isApple && traits.os == "macos" then
-      choose "`breakbulk.presets.darwin { sdk = …; }` (the macOS SDK)"
+      choose "`breakbulk.lib.presets.darwin { sdk = …; }` (the macOS SDK)"
     else if traits.isAndroid then
-      choose "`breakbulk.presets.android { ndk = …; }` (the Android NDK)"
+      choose "`breakbulk.lib.presets.android { ndk = …; }` (the Android NDK)"
     else if traits.isWasm && !traits.isWasi then
-      choose "`breakbulk.presets.wasmWeb` (wasm-bindgen, for browsers) or `breakbulk.presets.wasmComponent` (a WebAssembly component)"
+      choose "`breakbulk.lib.presets.wasmWeb` (wasm-bindgen, for browsers) or `breakbulk.lib.presets.wasmComponent` (a WebAssembly component)"
     else if traits.isBareMetal && !elem traits.arch ccLinkedBareMetal then
       name "bareMetal"
     else

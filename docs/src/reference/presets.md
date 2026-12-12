@@ -305,7 +305,7 @@ workspaces.main.memberDefaults.test.wrapper =
 ## Variant presets
 
 A tool that runs over a workspace is a variant made of the general
-variant options. `breakbulk.variants` has workspace modules for two,
+variant options. `breakbulk.lib.variants` has workspace modules for two,
 imported in `workspaces.<ws>.imports`. Each takes `name` (the variant's)
 and `variant`, a module of more settings for it (`profile`, `targets`,
 `checks`, …); `lib.mkForce` there replaces one of the preset's own.
@@ -341,7 +341,7 @@ source (`#![warn(clippy::cargo)]`) or through rustflags.
 
 ```nix
 workspaces.main.imports = [
-  (breakbulk.variants.clippy {
+  (breakbulk.lib.variants.clippy {
     args = [ "-D" "warnings" ];
     variant.profile = "dev";  # as `cargo clippy`
   })

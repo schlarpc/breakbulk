@@ -19,9 +19,9 @@ differs in the output.
 | `cargoTest` | a test run per test binary, in `repo.checks`; arguments after `--` in [`test.args`](../reference/options/packages.md#packagesnametestargs) |
 | `cargoDocTest` | a doctest run per library, in `repo.checks` |
 | `cargoNextest` | [`test.runner = breakbulk.lib.testRunners.nextest { }`](../reference/options/packages.md#packagesnametestrunner), for one package or in [`memberDefaults`](../reference/options/workspaces.md#workspacesnamememberdefaults); each test binary is still its own check |
-| `cargoClippy` | a variant from [`breakbulk.variants.clippy`](../reference/presets.md#clippy); the arguments after `--` in `cargoClippyExtraArgs` go in its `args`, and the test targets are checked by default, as `cargo test` builds them ([`tests = false`](../reference/options/workspaces.md#workspacesnamevariantsnametests) drops them) |
+| `cargoClippy` | a variant from [`breakbulk.lib.variants.clippy`](../reference/presets.md#clippy); the arguments after `--` in `cargoClippyExtraArgs` go in its `args`, and the test targets are checked by default, as `cargo test` builds them ([`tests = false`](../reference/options/workspaces.md#workspacesnamevariantsnametests) drops them) |
 | `cargoFmt` | [`workspaces.<ws>.fmt.enable`](../reference/options/workspaces.md#workspacesnamefmtenable) |
-| `cargoLlvmCov`, `cargoTarpaulin` | a variant from [`breakbulk.variants.coverage`](../reference/presets.md#coverage): instrumented products, and test runs that keep their raw profiles; no report |
+| `cargoLlvmCov`, `cargoTarpaulin` | a variant from [`breakbulk.lib.variants.coverage`](../reference/presets.md#coverage): instrumented products, and test runs that keep their raw profiles; no report |
 | `cargoDoc` | `repo.workspaces.<ws>.target.<triple>.docs`, the folder `cargo doc` writes ([Documentation](../reference/outputs.md#documentation)); `--no-deps` is the default ([`docs.noDeps`](../reference/options/workspaces.md#workspacesnamevariantsnamedocsnodeps)); not in `repo.checks` |
 | `cargoAudit`, `cargoDeny` | not covered |
 | `cleanCargoSource`, `filterCargoSources`, a `fileset` source | automatic: one [source view](../explanation/configuration.md#source-views) per package; add files with [`extraSources`](../reference/options/packages.md#packagesnameextrasources), [`sources`](../reference/options/packages.md#packagesnamesources) and [`test.sourceScope`](../reference/options/packages.md#packagesnametestsourcescope) |
@@ -140,7 +140,7 @@ in
       # Each package with its own features, as crane builds it.
       variantDefaults.featureUnification = "package";
       imports = [
-        (breakbulk.variants.clippy { args = [ "-D" "warnings" ]; })
+        (breakbulk.lib.variants.clippy { args = [ "-D" "warnings" ]; })
       ];
     };
     # Built for wasm32, tested natively.
@@ -165,7 +165,7 @@ in
     };
   };
 
-  targets.${wasm}.preset = breakbulk.presets.wasmComponent;
+  targets.${wasm}.preset = breakbulk.lib.presets.wasmComponent;
 
   # Products of the other workspaces, for the server's own units and its
   # build-script run.

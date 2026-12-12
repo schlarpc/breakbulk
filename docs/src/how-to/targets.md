@@ -304,7 +304,7 @@ which takes any variant option:
 
 ```nix
 workspaces.default.imports = [
-  (breakbulk.variants.clippy {
+  (breakbulk.lib.variants.clippy {
     # No test harness on wasm: lint the libraries and bins only.
     variant.target.wasm32-unknown-unknown.tests = false;
   })
@@ -347,7 +347,7 @@ on a list. See [Layers and priorities](#layers-and-priorities).
 written. A variant that selects packages
 ([`packages`](../reference/options/workspaces.md#workspacesnamevariantsnamepackages)),
 such as each package-scope run of
-[`breakbulk.variants.featurePowerset`](feature-matrix.md), is planned
+[`breakbulk.lib.variants.featurePowerset`](feature-matrix.md), is planned
 with `-p <pkg> --features …`. Cargo then accepts only a selected
 package's own features and optional dependencies, `<pkg>/<feature>` and
 `<dependency>/<feature>`, and planning fails on any other.

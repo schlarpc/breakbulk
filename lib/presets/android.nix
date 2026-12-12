@@ -81,8 +81,8 @@ let
   ndkPackage =
     if ndk == null then
       throw ''
-        breakbulk.presets.android: building ${triple} needs the Android NDK as `ndk`: a package, or a version for breakbulk.androidNdk, e.g.
-          breakbulk.presets.android { ndk = breakbulk.androidNdk { pkgs = <nixpkgs that allows it as unfree>; version = "29.0.14206865"; }; }
+        breakbulk.presets.android: building ${triple} needs the Android NDK as `ndk`: a package, or a version for breakbulk.lib.androidNdk, e.g.
+          breakbulk.lib.presets.android { ndk = breakbulk.lib.androidNdk { pkgs = <nixpkgs that allows it as unfree>; version = "29.0.14206865"; }; }
         The NDK is licensed under the Android Software Development Kit License Agreement (https://developer.android.com/studio/terms), so breakbulk does not fetch it by default: passing it is your own licence decision.''
     else if builtins.isString ndk then
       androidNdk {

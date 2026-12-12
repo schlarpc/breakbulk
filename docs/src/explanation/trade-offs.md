@@ -44,7 +44,7 @@ packages.runtime.variant.clippy.forHost.env.CLIPPY_ARGS =
 ```
 
 This value replaces the arguments of
-[`breakbulk.variants.clippy`](../reference/presets.md#clippy) (the
+[`breakbulk.lib.variants.clippy`](../reference/presets.md#clippy) (the
 variant's [`wrapperEnv`](../reference/options/workspaces.md#workspacesnamevariantsnamewrapperenv))
 for the package's host units only: its host library and, if it has
 one, its build script's compile. The target copy and the other

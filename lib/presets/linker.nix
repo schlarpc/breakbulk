@@ -435,7 +435,7 @@ let
       build =
         a:
         if a.ndk == null then
-          throw "breakbulk.presetHelpers.chooseLinker: `${a.triple}` links with the Android NDK's clang; use `breakbulk.presets.android { ndk = …; }`, which gives it"
+          throw "breakbulk.presetHelpers.chooseLinker: `${a.triple}` links with the Android NDK's clang; use `breakbulk.lib.presets.android { ndk = …; }`, which gives it"
         else
           ccDriverLinker {
             packageSet = a.pkgs;

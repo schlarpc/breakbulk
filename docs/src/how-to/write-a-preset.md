@@ -110,7 +110,7 @@ and pick its own kind:
   linkerKinds.vendor-ld = {
     on = traits: traits.isLinux;
     what = "Linux";
-    build = { packageSet, ... }: breakbulk.presets.ccDriverLinker {
+    build = { packageSet, ... }: breakbulk.lib.presets.ccDriverLinker {
       inherit packageSet;
       flag = "-fuse-ld=${vendorLd}/bin/ld.vendor";
       name = "cc-vendor";

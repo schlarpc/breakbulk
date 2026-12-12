@@ -455,7 +455,7 @@ rec {
               toolchain's facts), an `lld` package a preset passes, or
               null, linuxPortable's `zig cc`, and presets.android's
               `{ clang; target; }`. A C compiler driver
-              with a flag is `breakbulk.presets.ccDriverLinker {
+              with a flag is `breakbulk.lib.presets.ccDriverLinker {
               packageSet; flag; }`.
             '';
           };
@@ -478,7 +478,7 @@ rec {
         wild = {
           on = traits: traits.isLinux;
           what = "Linux";
-          build = { packageSet, ... }: breakbulk.presets.ccDriverLinker {
+          build = { packageSet, ... }: breakbulk.lib.presets.ccDriverLinker {
             inherit packageSet;
             cc = (packageSet.stdenvAdapters.useWildLinker packageSet.stdenv).cc;
             flag = "-fuse-ld=wild";
@@ -488,12 +488,12 @@ rec {
     '';
     description = ''
       The linker kinds `linkerKind` may name: breakbulk's own
-      (`breakbulk.presetHelpers.builtinKinds`: `cc`, `lld`, `mold`,
+      (`breakbulk.lib.presetHelpers.builtinKinds`: `cc`, `lld`, `mold`,
       `clang-lld`, `zig`, `lld-link`, `wasm-ld`, `wasm-component-ld`,
       `mingw-lld`, `rust-lld`, `ld64.lld`, `ld.lld`), whose fields are set with
       `lib.mkDefault`, and any added here or by a preset. A kind is
       chosen only by name; the default kind for a target is
-      breakbulk's rule (`breakbulk.presetHelpers.linkerKind`).
+      breakbulk's rule (`breakbulk.lib.presetHelpers.linkerKind`).
     '';
   };
 
@@ -835,7 +835,7 @@ rec {
       `target.<triple>.runner`, with the run's working directory,
       environment and `$TMPDIR`. It keeps any state it needs (a wine
       prefix, a browser profile) under `$TMPDIR`; the runners in
-      `breakbulk.runners` use a private directory of their own, removed
+      `breakbulk.lib.runners` use a private directory of their own, removed
       when the program exits, when `$TMPDIR` is unset or not the user's
       (a test app).
     - a list of the program and its first arguments (Cargo's array form).
@@ -843,12 +843,12 @@ rec {
       arguments, and `{ var; sep; }`, the variable the test process reads
       shared-library directories from under this runner, when it is not
       the target's: wine reads `WINEPATH` (`;`-separated), not the
-      Unix `PATH` (`breakbulk.runners.wine` gives this).
+      Unix `PATH` (`breakbulk.lib.runners.wine` gives this).
     - `false`: nothing here runs the target's programs (a preset's value
       when it finds no runner). A test run fails, naming the options that
       give one, and `canRunTests` defaults to false.
 
-    `breakbulk.runners` has runners for wine, qemu-user, wasmtime,
+    `breakbulk.lib.runners` has runners for wine, qemu-user, wasmtime,
     wasm-bindgen-test-runner and the build machine's ELF loader.
   '';
 

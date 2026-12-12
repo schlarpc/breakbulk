@@ -11,7 +11,7 @@ Without any definition, a repository whose root has a ` Cargo.toml `
 gets one workspace, ` default `, at the root, so ` mkRepository ` needs
 no modules; declaring any workspace turns that default off\. A
 definition is a module of the workspace’s options, so it can have
-` imports `, such as ` breakbulk.variants.featurePowerset { … } `\.
+` imports `, such as ` breakbulk.lib.variants.featurePowerset { … } `\.
 
 *Type:*
 attribute set of (submodule)
@@ -277,7 +277,7 @@ links them with the linker of kind ` linkerKind ` for it\.
 string or absolute path or package
 
 *Default:*
-the build machine’s linker of kind ` linkerKind ` (` breakbulk.presetHelpers.chooseLinker `)
+the build machine’s linker of kind ` linkerKind ` (` breakbulk.lib.presetHelpers.chooseLinker `)
 
 *Declared by:*
  - [lib/modules/workspaces\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/workspaces.nix)
@@ -311,12 +311,12 @@ null
 ## `workspaces.<name>.host.linkerKinds`
 
 The linker kinds ` linkerKind ` may name: breakbulk’s own
-(` breakbulk.presetHelpers.builtinKinds `: ` cc `, ` lld `, ` mold `,
+(` breakbulk.lib.presetHelpers.builtinKinds `: ` cc `, ` lld `, ` mold `,
 ` clang-lld `, ` zig `, ` lld-link `, ` wasm-ld `, ` wasm-component-ld `,
 ` mingw-lld `, ` rust-lld `, ` ld64.lld `, ` ld.lld `), whose fields are set with
 ` lib.mkDefault `, and any added here or by a preset\. A kind is
 chosen only by name; the default kind for a target is
-breakbulk’s rule (` breakbulk.presetHelpers.linkerKind `)\.
+breakbulk’s rule (` breakbulk.lib.presetHelpers.linkerKind `)\.
 
 *Type:*
 attribute set of (submodule)
@@ -334,7 +334,7 @@ attribute set of (submodule)
   wild = {
     on = traits: traits.isLinux;
     what = "Linux";
-    build = { packageSet, ... }: breakbulk.presets.ccDriverLinker {
+    build = { packageSet, ... }: breakbulk.lib.presets.ccDriverLinker {
       inherit packageSet;
       cc = (packageSet.stdenvAdapters.useWildLinker packageSet.stdenv).cc;
       flag = "-fuse-ld=wild";
@@ -371,7 +371,7 @@ nixpkgs’ LLVM packages of rustc’s major release (the
 toolchain’s facts), an ` lld ` package a preset passes, or
 null, linuxPortable’s ` zig cc `, and presets\.android’s
 ` { clang; target; } `\. A C compiler driver
-with a flag is ` breakbulk.presets.ccDriverLinker { packageSet; flag; } `\.
+with a flag is ` breakbulk.lib.presets.ccDriverLinker { packageSet; flag; } `\.
 
 *Type:*
 raw value
@@ -928,7 +928,7 @@ must not change
 
 Its ` features ` reach every variant as written\. A variant that
 selects packages (` variants.<v>.packages `, such as the
-package-scope runs of ` breakbulk.variants.featurePowerset `) is
+package-scope runs of ` breakbulk.lib.variants.featurePowerset `) is
 planned with ` -p <pkg> --features … `, which Cargo rejects when no
 selected package accepts a feature\. A function module that reads
 the variant’s ` config.packages ` can give such variants only what
@@ -1004,7 +1004,7 @@ pkgs.cargo
 ## `workspaces.<name>.toolchain.clippy`
 
 clippy (with ` bin/clippy-driver `), for clippy variants
-([` breakbulk.variants.clippy `](\.\./presets\.md\#clippy))\.
+([` breakbulk.lib.variants.clippy `](\.\./presets\.md\#clippy))\.
 It must be built for the same rustc: planning compares
 ` clippy-driver <rustc> --print sysroot ` with rustc’s
 sysroot and fails when they differ\. The default is
@@ -1029,7 +1029,7 @@ if rustc == pkgs.rustc then pkgs.clippy else rustc
 
 Facts about this toolchain that breakbulk would
 otherwise read from its attributes, its own tables or
-the toolchain itself (` breakbulk.toolchainFacts.of `)\.
+the toolchain itself (` breakbulk.lib.toolchainFacts.of `)\.
 Set one only for a source-built, forked or patched
 toolchain those misjudge; ` null ` keeps breakbulk’s own
 answer\. Presets read the result as ` toolchain.facts `, so one setting here serves every target whose rustc is the workspace’s\.
@@ -1149,7 +1149,7 @@ LLVM tools presets take from nixpkgs (lld,
 clang, lld-link, llvm-ar) are of this release\.
 ` null `: nixpkgs’ rustc’s own ` llvmPackages `, else
 breakbulk’s table of Rust releases
-(` breakbulk.llvmVersions `), else ` rustc -vV `\.
+(` breakbulk.lib.llvmVersions `), else ` rustc -vV `\.
 
 *Type:*
 null or signed integer
@@ -1434,7 +1434,7 @@ pkgs.wasm-bindgen-cli_0_2_100
 The variant whose products on the build machine’s triple
 ([` host.triple `](\#workspacesnamehosttriple)) are the
 workspace’s ` tools.<pkg> `: binaries for other packages’
-builds to run or embed\. ` breakbulk.variants.tools { … } ` sets
+builds to run or embed\. ` breakbulk.lib.variants.tools { … } ` sets
 it ([use a workspace binary in another package’s
 build](\.\./\.\./how-to/workspace-tools\.md))\.
 
@@ -1502,7 +1502,7 @@ While ` defaultVariant ` is ` "default" `, a ` default ` variant
 (` { } `) is always defined, merged with yours: adding
 ` variants.clippy ` keeps it, and ` variants.default.profile `
 changes it\. For a feature matrix, import
-` breakbulk.variants.featurePowerset { … } ` in
+` breakbulk.lib.variants.featurePowerset { … } ` in
 ` workspaces.<ws>.imports `
 ([feature matrices](\.\./\.\./how-to/feature-matrix\.md))\.
 
@@ -1523,7 +1523,7 @@ attribute set of (submodule)
 The packages this variant plans on a target, in every plan\.
 ` true `: the whole workspace (` --workspace `)\. A list, or the
 exclude form: each traced with ` -p `; features then name the
-selected packages’ own features, as with ` cargo build -p <pkg> --features <f> ` (` breakbulk.variants.featurePowerset `
+selected packages’ own features, as with ` cargo build -p <pkg> --features <f> ` (` breakbulk.lib.variants.featurePowerset `
 makes such variants with ` scope = "package" `)\. ` false `:
 nothing, no plan is traced\. Cargo resolves the features of
 the selected packages together, so a dependency they share
@@ -1760,7 +1760,7 @@ Put this build variant’s products in
 ` <ws>/<triple>/ ` for the default variant,
 ` <ws>/<triple>/variant-<v>/ ` for the others\. A product
 whose roots Cargo all skipped (required features) is left
-out\. Variants made by ` breakbulk.variants.featurePowerset `
+out\. Variants made by ` breakbulk.lib.variants.featurePowerset `
 set this, ` tests ` and ` benches ` to ` false ` with
 ` lib.mkDefault `, so any plain definition, such as one in its
 ` variant `, overrides it\.
@@ -1895,8 +1895,8 @@ only, no products or test runs;
 ` target.<triple>.variants.<v>.check ` builds every unit and is in
 ` repo.checks ` (` checks.check `)\. A lint (clippy) or a coverage
 build is a preset over the other variant options:
-[` breakbulk.variants.clippy `](\.\./presets\.md\#clippy) and
-[` breakbulk.variants.coverage `](\.\./presets\.md\#coverage)\.
+[` breakbulk.lib.variants.clippy `](\.\./presets\.md\#clippy) and
+[` breakbulk.lib.variants.coverage `](\.\./presets\.md\#coverage)\.
 
 *Type:*
 one of “build”, “check”
@@ -1990,7 +1990,7 @@ As ` rustcWrapper `, for workspace members only, as Cargo’s
 Cargo starts ` [<rustcWrapper>] <wrapper> <rustc> ARGS… ` for
 members, so dependencies stay shared with a variant without
 it\. Clippy’s is clippy-driver
-([` breakbulk.variants.clippy `](\.\./presets\.md\#clippy) sets it,
+([` breakbulk.lib.variants.clippy `](\.\./presets\.md\#clippy) sets it,
 as ` { toolchain }: "${toolchain.clippy}/bin/clippy-driver" `);
 ` wrapperEnv ` and ` wrapperConfig ` say what it reads\.
 
@@ -2099,7 +2099,7 @@ settings must match)\. The doc plan is never shared\.
 ` false ` gives the variant plans of its own\. A variant whose
 products another variant’s package settings name needs
 this: the shared plan would depend on itself\.
-[` breakbulk.variants.tools `](\.\./\.\./how-to/workspace-tools\.md) sets it\.
+[` breakbulk.lib.variants.tools `](\.\./\.\./how-to/workspace-tools\.md) sets it\.
 
 *Type:*
 boolean
@@ -2300,7 +2300,7 @@ the build machine’s triple
 ([` host.triple `](\#workspacesnamehosttriple)) when that is not
 one of the workspace’s targets: the triple is then planned
 for the variants that name it, and no others
-(` breakbulk.variants.tools ` does this)\.
+(` breakbulk.lib.variants.tools ` does this)\.
 
 *Type:*
 null or (list of string)

@@ -88,24 +88,24 @@ in
         in
         if d != null then breakbulkPresets.${d} else null;
       defaultText = lib.literalMD ''
-        for the native triple, `breakbulk.presets.linux` when the `pkgs`
+        for the native triple, `breakbulk.lib.presets.linux` when the `pkgs`
         given to mkRepository is Linux with glibc,
-        `breakbulk.presets.linuxStatic` when it is Linux with musl
+        `breakbulk.lib.presets.linuxStatic` when it is Linux with musl
         (`pkgs.pkgsMusl`); for another Linux `-gnu` triple
-        `breakbulk.presets.linux`, a Linux `-musl` triple
-        `breakbulk.presets.linuxStatic`, a Windows `-gnu` or `-gnullvm`
-        triple `breakbulk.presets.windows`, `wasm32-wasip2`
-        `breakbulk.presets.wasmComponent`, a UEFI triple
-        `breakbulk.presets.uefi`, a bare-metal triple whose rustc spec
-        links with lld `breakbulk.presets.bareMetal`; `null` otherwise, which is an
+        `breakbulk.lib.presets.linux`, a Linux `-musl` triple
+        `breakbulk.lib.presets.linuxStatic`, a Windows `-gnu` or `-gnullvm`
+        triple `breakbulk.lib.presets.windows`, `wasm32-wasip2`
+        `breakbulk.lib.presets.wasmComponent`, a UEFI triple
+        `breakbulk.lib.presets.uefi`, a bare-metal triple whose rustc spec
+        links with lld `breakbulk.lib.presets.bareMetal`; `null` otherwise, which is an
         evaluation error for `-msvc`, macOS, Android and wasm32 without
         WASI unless `linker` is set
       '';
-      example = lib.literalExpression "breakbulk.presets.windows { inherit sdk; }";
+      example = lib.literalExpression "breakbulk.lib.presets.windows { inherit sdk; }";
       description = ''
         A toolchain preset: a module of this target spec, which the spec
-        imports (`breakbulk.presets.*`, a preset with its options bound,
-        such as `breakbulk.presets.windows { inherit sdk; }`, or a module
+        imports (`breakbulk.lib.presets.*`, a preset with its options bound,
+        such as `breakbulk.lib.presets.windows { inherit sdk; }`, or a module
         of your own). It is evaluated once per workspace that builds this
         triple, with the module arguments `pkgs`, `name` (the triple) and
         `toolchain` (the target's `toolchain`, with its facts), and reads the target's other
@@ -136,7 +136,7 @@ in
       description = ''
         Facts about this target platform that override or extend the
         built-in ones breakbulk reads from the triple
-        (`breakbulk.targetTraits.resolve`); the option's value is the
+        (`breakbulk.lib.targetTraits.resolve`); the option's value is the
         resolved traits, which presets read as `config.traits`. Every
         platform-dependent decision reads them: the linker kind, the
         default debug handling, the install layout and file names,
@@ -324,7 +324,7 @@ in
       default = null;
       example = lib.literalExpression ''
         {
-          program = breakbulk.runners.qemuUser { pkgs = pkgs.buildPackages; arch = "arm"; };
+          program = breakbulk.lib.runners.qemuUser { pkgs = pkgs.buildPackages; arch = "arm"; };
           args = [ "-L" "''${sysroot}" ];
         }
       '';
@@ -377,7 +377,7 @@ in
       example = lib.literalExpression ''
         {
           # Strip the symbol tables too, after debug info is split off.
-          stripAll = { after = "splitDebug"; run = breakbulk.stageHelpers.strip { all = true; }; };
+          stripAll = { after = "splitDebug"; run = breakbulk.lib.stageHelpers.strip { all = true; }; };
         }
       '';
       description = ''

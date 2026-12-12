@@ -2,15 +2,15 @@
 
 # Stage helpers
 
-`breakbulk.stageHelpers` holds ready-made stages and checks. A helper
+`breakbulk.lib.stageHelpers` holds ready-made stages and checks. A helper
 is the `run` of a stage or check. Use it as it is, or call it with
 options first:
 
 ```nix
 packages.app.stages.rpath = {
-  run = breakbulk.stageHelpers.patchelfRpath { libs = [ pkgs.vulkan-loader ]; };
+  run = breakbulk.lib.stageHelpers.patchelfRpath { libs = [ pkgs.vulkan-loader ]; };
 };
-packages.app.checks.selfContained.run = breakbulk.stageHelpers.noStorePaths;
+packages.app.checks.selfContained.run = breakbulk.lib.stageHelpers.noStorePaths;
 ```
 
 The options are module options. An unknown option fails at
@@ -394,7 +394,7 @@ failure says (here, on Linux with `debugInfo = "split"`):
 ```nix
 packages.app.stages.removeSourceReferences = {
   after = "splitDebug";
-  run = breakbulk.stageHelpers.removeSourceReferences;
+  run = breakbulk.lib.stageHelpers.removeSourceReferences;
 };
 ```
 
@@ -578,7 +578,7 @@ for parsed entries):
    table `lib/wasm-bindgen-hashes.nix` has its hashes.
 4. Otherwise evaluation fails, naming the version. Pass
    the CLI here, for example
-   `breakbulk.wasmBindgen.forVersion { inherit pkgs;
+   `breakbulk.lib.wasmBindgen.forVersion { inherit pkgs;
    version = "X.Y.Z"; hashes."X.Y.Z" = { hash = …;
    cargoHash = …; }; }`.
 
@@ -867,16 +867,16 @@ wheel, so it holds wherever the library is found at run time.
 #### `neededLibraries.allowed`
 
 Shell glob patterns of the sonames a file may need.
-`breakbulk.stageHelpers.glibcLibraries` lists glibc's own
+`breakbulk.lib.stageHelpers.glibcLibraries` lists glibc's own
 libraries in every release since 2.17 and its dynamic
 loaders; `gccRuntimeLibraries` lists `libgcc_s.so.1` and
 `libstdc++.so.6`, which manylinux's policy also allows.
 
 *Type:* list of string
 
-*Default:* `breakbulk.stageHelpers.glibcLibraries`
+*Default:* `breakbulk.lib.stageHelpers.glibcLibraries`
 
-*Example:* `breakbulk.stageHelpers.glibcLibraries ++ breakbulk.stageHelpers.gccRuntimeLibraries ++ [ "libz.so.1" ]`
+*Example:* `breakbulk.lib.stageHelpers.glibcLibraries ++ breakbulk.lib.stageHelpers.gccRuntimeLibraries ++ [ "libz.so.1" ]`
 
 #### `neededLibraries.binutils`
 

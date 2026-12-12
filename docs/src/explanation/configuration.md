@@ -10,14 +10,14 @@ most of the pieces this page describes:
     x86_64-unknown-linux-gnu = { };
     wasm32-unknown-unknown.variantDefaults.packages = [ "ui" ];
   };
-  targets.wasm32-unknown-unknown.preset = breakbulk.presets.wasmWeb;
+  targets.wasm32-unknown-unknown.preset = breakbulk.lib.presets.wasmWeb;
 
   packages.openssl-sys.inputs = p: [ p.openssl ];
   packages.app.env.GIT_REV = self.rev or "dirty";  # self: inline in flake.nix
   packages.app.env.UI_DIST =
     repo.workspaces.default.target.wasm32-unknown-unknown.packages.ui;
 
-  workspaces.default.imports = [ (breakbulk.variants.clippy { }) ];
+  workspaces.default.imports = [ (breakbulk.lib.variants.clippy { }) ];
 }
 ```
 
@@ -168,11 +168,11 @@ condition in the module:
 
 ```nix
 packages.aws-lc-sys = { package, lib, breakbulk, ... }:
-  lib.mkIf (breakbulk.versionReq.matches ">=0.42" package.version) {
+  lib.mkIf (breakbulk.lib.versionReq.matches ">=0.42" package.version) {
     env.AWS_LC_SYS_PREBUILT_NASM = "1";
   };
 # The same, shorter:
-packages.aws-lc-sys = breakbulk.whenVersion ">=0.42" {
+packages.aws-lc-sys = breakbulk.lib.whenVersion ">=0.42" {
   env.AWS_LC_SYS_PREBUILT_NASM = "1";
 };
 ```
@@ -335,7 +335,7 @@ packages.app.bench.enable = false;  # no bench-run checks for app
 `preRun` holds named shell snippets that run before the binary, after
 its environment is set. breakbulk's own entries give each run a fresh
 `HOME`, and, in a coverage variant
-([`breakbulk.variants.coverage`](../reference/presets.md#coverage)), the
+([`breakbulk.lib.variants.coverage`](../reference/presets.md#coverage)), the
 profile path; a layer replaces one by its name or removes it with
 `null`. `stages` is the chain the binary goes through before it runs:
 with [`ca`](../reference/options/repository.md#ca) a `strip` stage, so
@@ -528,7 +528,7 @@ plan's units depend on the package's settings, so the plan would depend
 on itself: an infinite recursion in dynamic-derivation mode, and an
 evaluation error in IFD mode when a unit takes the value. A product of
 the same workspace and target comes from
-another variant instead, and `breakbulk.variants.tools` makes one that
+another variant instead, and `breakbulk.lib.variants.tools` makes one that
 plans only the packages other builds use, on the build machine's triple
 ([Use a workspace binary in another package's build](../how-to/workspace-tools.md)).
 That plan selects the tools with `-p`, so Cargo can turn on fewer
@@ -623,10 +623,10 @@ do not. A crate that turns the group on in its source
 
 A variant has one mode, `build` or `check`, the Cargo command its plans
 trace. A tool is a preset over the general options:
-[`breakbulk.variants.clippy`](../reference/presets.md#clippy) is a check
+[`breakbulk.lib.variants.clippy`](../reference/presets.md#clippy) is a check
 variant with clippy-driver as Cargo's workspace wrapper
 (`rustcWorkspaceWrapper`), its arguments in `wrapperEnv` and its files in
-`wrapperConfig`; [`breakbulk.variants.coverage`](../reference/presets.md#coverage)
+`wrapperConfig`; [`breakbulk.lib.variants.coverage`](../reference/presets.md#coverage)
 is a build variant with `-C instrument-coverage` in `rustflags` and the
 profile handling in its runs' `preRun` and `postRun`. Any variant can set
 those options itself to run another rustc driver, and keep the files it
@@ -637,7 +637,7 @@ writes beside each crate with `sideFiles`
 already sees the rustfmt config files above the workspace.
 
 For feature matrices, the workspace module
-`breakbulk.variants.featurePowerset` generates variants, per package as
+`breakbulk.lib.variants.featurePowerset` generates variants, per package as
 cargo-hack does or for one feature list
 ([Check feature combinations](../how-to/feature-matrix.md)).
 

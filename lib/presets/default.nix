@@ -444,7 +444,7 @@ let
         pkgs,
         triple,
         traits,
-        sdk ? throw "breakbulk.presets.windows: the msvc target ${triple} needs `sdk` (breakbulk.xwinSdk { … })",
+        sdk ? throw "breakbulk.presets.windows: the msvc target ${triple} needs `sdk` (breakbulk.lib.xwinSdk { … })",
         crtStatic ? false,
         extraSdks ? [ ],
         linkerKind ? null,
@@ -464,7 +464,7 @@ let
         arch = traits.xwinArch;
         sdkLibDirs =
           sdk.libDirs.${arch}
-            or (throw "breakbulk.presets.windows: the SDK for ${triple} has no libraries for xwin's arch `${arch}`; build it with `breakbulk.xwinSdk { arches = [ \"${arch}\" ]; … }`, or set `targets.\"${triple}\".traits.xwinArch`");
+            or (throw "breakbulk.presets.windows: the SDK for ${triple} has no libraries for xwin's arch `${arch}`; build it with `breakbulk.lib.xwinSdk { arches = [ \"${arch}\" ]; … }`, or set `targets.\"${triple}\".traits.xwinArch`");
         libdirs = sdkLibDirs ++ lib.concatMap (s: s.libDirs or [ ]) extraSdks;
         cflags = [
           "--target=${triple}"

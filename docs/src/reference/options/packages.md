@@ -11,8 +11,8 @@ whose lockfile has a package of that name, and only to that
 package’s units\. Each is a module of the options below, evaluated
 for each locked package of the name, with that package’s lockfile
 entry (` { name, version, source ? null, ... } `) as its ` package `
-argument: ` { package, ... }: lib.mkIf (breakbulk.versionReq.matches ">=0.42" package.version) { … } ` applies to the matching versions
-only, as does ` breakbulk.whenVersion ">=0.42" { … } `\. A name that no
+argument: ` { package, ... }: lib.mkIf (breakbulk.lib.versionReq.matches ">=0.42" package.version) { … } ` applies to the matching versions
+only, as does ` breakbulk.lib.whenVersion ">=0.42" { … } `\. A name that no
 lockfile has is an evaluation warning\.
 
 *Type:*
@@ -31,7 +31,7 @@ attribute set of module
   openssl-sys = { nativeInputs = p: [ p.pkg-config ]; inputs = p: [ p.openssl ]; };
   app.env.GIT_REV = self.rev or "dirty";
   "libsqlite3-sys".env.LIBSQLITE3_SYS_USE_PKG_CONFIG = "1";  # opt in to the system SQLite
-  aws-lc-sys = breakbulk.whenVersion ">=0.42" { env.AWS_LC_SYS_PREBUILT_NASM = "1"; };
+  aws-lc-sys = breakbulk.lib.whenVersion ">=0.42" { env.AWS_LC_SYS_PREBUILT_NASM = "1"; };
 }
 
 ```
@@ -422,7 +422,7 @@ Environment for every unit of this package, on both [sides](\.\./\.\./explanatio
 (compiles and build-script runs)\. Values may be derivations,
 including the products of other plans: another workspace,
 target or variant (a binary of this workspace for this build:
-[` breakbulk.variants.tools `](\.\./\.\./how-to/workspace-tools\.md));
+[` breakbulk.lib.variants.tools `](\.\./\.\./how-to/workspace-tools\.md));
 not of the plan that builds this package, which would depend on
 itself\. They are passed by reference, and only this package’s
 units read them\.
@@ -1676,7 +1676,7 @@ defines:
    compiles do\. ` XDG_* ` stay unset, so tools fall back to
    directories under ` HOME `\.
  - ` coverage `, in the variant of
-   [` breakbulk.variants.coverage `](\.\./presets\.md\#coverage) (its
+   [` breakbulk.lib.variants.coverage `](\.\./presets\.md\#coverage) (its
    ` memberDefaults.variant.<v> ` layer): ` LLVM_PROFILE_FILE ` into
    ` $TMPDIR/profraw `, which the run’s ` postRun ` moves into
    ` $out/profraw ` when it passes\.
@@ -1832,7 +1832,7 @@ holding the one binary\. A stage’s ` target ` argument also has
 ` packageSet `, the platform’s package set or null\.
 
 With [` ca `](repository\.md\#ca) (` repo.config.ca `) the default is
-` strip = { run = breakbulk.stageHelpers.strip { buildId = false; }; } `\.
+` strip = { run = breakbulk.lib.stageHelpers.strip { buildId = false; }; } `\.
 Workspace libraries keep real source paths and line tables in
 their debug info, so an edit to any file of such a library (a
 README, a function the test never calls) changes the bytes of

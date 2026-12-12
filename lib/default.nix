@@ -358,6 +358,11 @@ let
     breakbulkLib = self;
   };
   self = {
+    # `breakbulk.lib.<x>` reads the same whether `breakbulk` is the flake
+    # (in flake.nix, where an inline module closes over the input) or this
+    # library (the module argument in a module file), so one snippet works
+    # in both places.
+    lib = self;
     inherit
       mkRepository
       instantiate

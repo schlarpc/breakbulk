@@ -458,12 +458,12 @@ null
 ## `targets.<name>.linkerKinds`
 
 The linker kinds ` linkerKind ` may name: breakbulk’s own
-(` breakbulk.presetHelpers.builtinKinds `: ` cc `, ` lld `, ` mold `,
+(` breakbulk.lib.presetHelpers.builtinKinds `: ` cc `, ` lld `, ` mold `,
 ` clang-lld `, ` zig `, ` lld-link `, ` wasm-ld `, ` wasm-component-ld `,
 ` mingw-lld `, ` rust-lld `, ` ld64.lld `, ` ld.lld `), whose fields are set with
 ` lib.mkDefault `, and any added here or by a preset\. A kind is
 chosen only by name; the default kind for a target is
-breakbulk’s rule (` breakbulk.presetHelpers.linkerKind `)\.
+breakbulk’s rule (` breakbulk.lib.presetHelpers.linkerKind `)\.
 
 *Type:*
 attribute set of (submodule)
@@ -481,7 +481,7 @@ attribute set of (submodule)
   wild = {
     on = traits: traits.isLinux;
     what = "Linux";
-    build = { packageSet, ... }: breakbulk.presets.ccDriverLinker {
+    build = { packageSet, ... }: breakbulk.lib.presets.ccDriverLinker {
       inherit packageSet;
       cc = (packageSet.stdenvAdapters.useWildLinker packageSet.stdenv).cc;
       flag = "-fuse-ld=wild";
@@ -518,7 +518,7 @@ nixpkgs’ LLVM packages of rustc’s major release (the
 toolchain’s facts), an ` lld ` package a preset passes, or
 null, linuxPortable’s ` zig cc `, and presets\.android’s
 ` { clang; target; } `\. A C compiler driver
-with a flag is ` breakbulk.presets.ccDriverLinker { packageSet; flag; } `\.
+with a flag is ` breakbulk.lib.presets.ccDriverLinker { packageSet; flag; } `\.
 
 *Type:*
 raw value
@@ -596,8 +596,8 @@ string
 ## `targets.<name>.preset`
 
 A toolchain preset: a module of this target spec, which the spec
-imports (` breakbulk.presets.* `, a preset with its options bound,
-such as ` breakbulk.presets.windows { inherit sdk; } `, or a module
+imports (` breakbulk.lib.presets.* `, a preset with its options bound,
+such as ` breakbulk.lib.presets.windows { inherit sdk; } `, or a module
 of your own)\. It is evaluated once per workspace that builds this
 triple, with the module arguments ` pkgs `, ` name ` (the triple) and
 ` toolchain ` (the target’s ` toolchain `, with its facts), and reads the target’s other
@@ -614,23 +614,23 @@ imported, so a preset cannot choose another one\.
 null or module
 
 *Default:*
-for the native triple, ` breakbulk.presets.linux ` when the ` pkgs `
+for the native triple, ` breakbulk.lib.presets.linux ` when the ` pkgs `
 given to mkRepository is Linux with glibc,
-` breakbulk.presets.linuxStatic ` when it is Linux with musl
+` breakbulk.lib.presets.linuxStatic ` when it is Linux with musl
 (` pkgs.pkgsMusl `); for another Linux ` -gnu ` triple
-` breakbulk.presets.linux `, a Linux ` -musl ` triple
-` breakbulk.presets.linuxStatic `, a Windows ` -gnu ` or ` -gnullvm `
-triple ` breakbulk.presets.windows `, ` wasm32-wasip2 `
-` breakbulk.presets.wasmComponent `, a UEFI triple
-` breakbulk.presets.uefi `, a bare-metal triple whose rustc spec
-links with lld ` breakbulk.presets.bareMetal `; ` null ` otherwise, which is an
+` breakbulk.lib.presets.linux `, a Linux ` -musl ` triple
+` breakbulk.lib.presets.linuxStatic `, a Windows ` -gnu ` or ` -gnullvm `
+triple ` breakbulk.lib.presets.windows `, ` wasm32-wasip2 `
+` breakbulk.lib.presets.wasmComponent `, a UEFI triple
+` breakbulk.lib.presets.uefi `, a bare-metal triple whose rustc spec
+links with lld ` breakbulk.lib.presets.bareMetal `; ` null ` otherwise, which is an
 evaluation error for ` -msvc `, macOS, Android and wasm32 without
 WASI unless ` linker ` is set
 
 *Example:*
 
 ```nix
-breakbulk.presets.windows { inherit sdk; }
+breakbulk.lib.presets.windows { inherit sdk; }
 ```
 
 *Declared by:*
@@ -651,7 +651,7 @@ The value is one of:
    ` target.<triple>.runner `, with the run’s working directory,
    environment and ` $TMPDIR `\. It keeps any state it needs (a wine
    prefix, a browser profile) under ` $TMPDIR `; the runners in
-   ` breakbulk.runners ` use a private directory of their own, removed
+   ` breakbulk.lib.runners ` use a private directory of their own, removed
    when the program exits, when ` $TMPDIR ` is unset or not the user’s
    (a test app)\.
  - a list of the program and its first arguments (Cargo’s array form)\.
@@ -659,12 +659,12 @@ The value is one of:
    arguments, and ` { var; sep; } `, the variable the test process reads
    shared-library directories from under this runner, when it is not
    the target’s: wine reads ` WINEPATH ` (` ; `-separated), not the
-   Unix ` PATH ` (` breakbulk.runners.wine ` gives this)\.
+   Unix ` PATH ` (` breakbulk.lib.runners.wine ` gives this)\.
  - ` false `: nothing here runs the target’s programs (a preset’s value
    when it finds no runner)\. A test run fails, naming the options that
    give one, and ` canRunTests ` defaults to false\.
 
-` breakbulk.runners ` has runners for wine, qemu-user, wasmtime,
+` breakbulk.lib.runners ` has runners for wine, qemu-user, wasmtime,
 wasm-bindgen-test-runner and the build machine’s ELF loader\.
 
 *Type:*
@@ -680,7 +680,7 @@ null
 
 ```nix
 {
-  program = breakbulk.runners.qemuUser { pkgs = pkgs.buildPackages; arch = "arm"; };
+  program = breakbulk.lib.runners.qemuUser { pkgs = pkgs.buildPackages; arch = "arm"; };
   args = [ "-L" "${sysroot}" ];
 }
 
@@ -771,7 +771,7 @@ attribute set of (null or submodule)
 ```nix
 {
   # Strip the symbol tables too, after debug info is split off.
-  stripAll = { after = "splitDebug"; run = breakbulk.stageHelpers.strip { all = true; }; };
+  stripAll = { after = "splitDebug"; run = breakbulk.lib.stageHelpers.strip { all = true; }; };
 }
 
 ```
@@ -964,7 +964,7 @@ the workspace’s (` workspaces.<ws>.toolchain.cargo `)
 ## `targets.<name>.toolchain.clippy`
 
 clippy (with ` bin/clippy-driver `), for clippy variants
-([` breakbulk.variants.clippy `](\.\./presets\.md\#clippy))\.
+([` breakbulk.lib.variants.clippy `](\.\./presets\.md\#clippy))\.
 It must be built for the same rustc: planning compares
 ` clippy-driver <rustc> --print sysroot ` with rustc’s
 sysroot and fails when they differ\. The default is
@@ -989,7 +989,7 @@ if rustc is the workspace's then the workspace's clippy else if rustc == pkgs.ru
 
 Facts about this toolchain that breakbulk would
 otherwise read from its attributes, its own tables or
-the toolchain itself (` breakbulk.toolchainFacts.of `)\.
+the toolchain itself (` breakbulk.lib.toolchainFacts.of `)\.
 Set one only for a source-built, forked or patched
 toolchain those misjudge; ` null ` keeps breakbulk’s own
 answer\. Presets read the result as ` toolchain.facts `\.
@@ -1100,7 +1100,7 @@ LLVM tools presets take from nixpkgs (lld,
 clang, lld-link, llvm-ar) are of this release\.
 ` null `: nixpkgs’ rustc’s own ` llvmPackages `, else
 breakbulk’s table of Rust releases
-(` breakbulk.llvmVersions `), else ` rustc -vV `\.
+(` breakbulk.lib.llvmVersions `), else ` rustc -vV `\.
 
 *Type:*
 null or signed integer
@@ -1347,7 +1347,7 @@ pkgsCross.aarch64-multiplatform.buildPackages.rustc.unwrapped
 
 Facts about this target platform that override or extend the
 built-in ones breakbulk reads from the triple
-(` breakbulk.targetTraits.resolve `); the option’s value is the
+(` breakbulk.lib.targetTraits.resolve `); the option’s value is the
 resolved traits, which presets read as ` config.traits `\. Every
 platform-dependent decision reads them: the linker kind, the
 default debug handling, the install layout and file names,

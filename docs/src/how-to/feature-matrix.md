@@ -11,7 +11,7 @@ Import the generator's module in the workspace:
 
 ```nix
 workspaces.main.imports = [
-  (breakbulk.variants.featurePowerset {
+  (breakbulk.lib.variants.featurePowerset {
     scope = "package";
     variant = {
       mode = "check";
@@ -45,7 +45,7 @@ workspace:
 
 ```nix
 workspaces.main.imports = [
-  (breakbulk.variants.featurePowerset {
+  (breakbulk.lib.variants.featurePowerset {
     scope = "workspace";
     features = [ "json" "tls" "core/simd" ];
     variant.mode = "check";

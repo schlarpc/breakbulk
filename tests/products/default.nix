@@ -4334,7 +4334,7 @@ in
         cat $log
         grep -q 'references source .* directly$' $log
         grep -qF 'The removeSourceReferences stage runs but leaves them' $log
-        grep -qF 'packages.app.stages.removeSourceReferences.run = breakbulk.stageHelpers.removeSourceReferences { sources = [' $log
+        grep -qF 'packages.app.stages.removeSourceReferences.run = breakbulk.lib.stageHelpers.removeSourceReferences { sources = [' $log
         if grep -qF 'after = "removeSourceReferences"' $log; then
           echo "the message places the stage after itself" >&2; exit 1
         fi
@@ -4342,7 +4342,7 @@ in
         cat $log
         grep -q 'references source' $log
         grep -qF 'usually comes from env!("CARGO_MANIFEST_DIR") kept in a string' $log
-        grep -qxF 'When the program never reads that path, blank its hash: packages.app.stages.removeSourceReferences = { after = "splitDebug"; before = "install"; run = breakbulk.stageHelpers.removeSourceReferences; };' $log
+        grep -qxF 'When the program never reads that path, blank its hash: packages.app.stages.removeSourceReferences = { after = "splitDebug"; before = "install"; run = breakbulk.lib.stageHelpers.removeSourceReferences; };' $log
         test "$(tail -n1 $log)" = 'or, when app may reference them: packages.app.checks.noSourceReferences = null;'
         # The stage changed only hash bytes, each to an `e` (octal 145).
         before=${plain.stages.splitDebug}/app

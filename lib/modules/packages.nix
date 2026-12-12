@@ -20,7 +20,7 @@ in
         openssl-sys = { nativeInputs = p: [ p.pkg-config ]; inputs = p: [ p.openssl ]; };
         app.env.GIT_REV = self.rev or "dirty";
         "libsqlite3-sys".env.LIBSQLITE3_SYS_USE_PKG_CONFIG = "1";  # opt in to the system SQLite
-        aws-lc-sys = breakbulk.whenVersion ">=0.42" { env.AWS_LC_SYS_PREBUILT_NASM = "1"; };
+        aws-lc-sys = breakbulk.lib.whenVersion ">=0.42" { env.AWS_LC_SYS_PREBUILT_NASM = "1"; };
       }
     '';
     description = ''
@@ -29,9 +29,9 @@ in
       package's units. Each is a module of the options below, evaluated
       for each locked package of the name, with that package's lockfile
       entry (`{ name, version, source ? null, ... }`) as its `package`
-      argument: `{ package, ... }: lib.mkIf (breakbulk.versionReq.matches
+      argument: `{ package, ... }: lib.mkIf (breakbulk.lib.versionReq.matches
       ">=0.42" package.version) { … }` applies to the matching versions
-      only, as does `breakbulk.whenVersion ">=0.42" { … }`. A name that no
+      only, as does `breakbulk.lib.whenVersion ">=0.42" { … }`. A name that no
       lockfile has is an evaluation warning.
     '';
   };
@@ -45,7 +45,7 @@ in
     in
     {
       assertion = false;
-      message = "breakbulk: packages.${lib.strings.escapeNixIdentifier k}${bt.setIn { inherit files; }}: a key is a crate name; for some versions only, use `packages.${lib.strings.escapeNixIdentifier (lib.head (lib.splitString "@" k))} = breakbulk.whenVersion \"${lib.last (lib.splitString "@" k)}\" { … }`";
+      message = "breakbulk: packages.${lib.strings.escapeNixIdentifier k}${bt.setIn { inherit files; }}: a key is a crate name; for some versions only, use `packages.${lib.strings.escapeNixIdentifier (lib.head (lib.splitString "@" k))} = breakbulk.lib.whenVersion \"${lib.last (lib.splitString "@" k)}\" { … }`";
     }
   ) (lib.filter (lib.hasInfix "@") (lib.attrNames config.packages));
 }

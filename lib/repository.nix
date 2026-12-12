@@ -1598,7 +1598,7 @@ let
       # (`toolsVariant`, `breakbulk.variants.tools`).
       tools =
         if ws.toolsVariant == null then
-          throw "breakbulk: repo.workspaces.${wsName}.tools: the workspace has no tools variant; import `breakbulk.variants.tools { packages = [ … ]; }` in `workspaces.${wsName}.imports`"
+          throw "breakbulk: repo.workspaces.${wsName}.tools: the workspace has no tools variant; import `breakbulk.lib.variants.tools { packages = [ … ]; }` in `workspaces.${wsName}.imports`"
         else
           perTarget.${ws.host.triple}.variants.${ws.toolsVariant}.packages;
       docs =

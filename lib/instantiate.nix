@@ -672,7 +672,7 @@ rec {
         else
           "the input `${key}`";
     in
-    "breakbulk: ${setting} names `${drv}`, which the plan `${plan}` builds. That plan's units take this setting, so the plan would depend on itself (an infinite recursion in dynamic-derivation mode). Take the product from another plan: for a package of the same workspace, import `breakbulk.variants.tools { packages = [ … ]; }` in the workspace's `imports` and use `repo.workspaces.<ws>.tools.<pkg>`.";
+    "breakbulk: ${setting} names `${drv}`, which the plan `${plan}` builds. That plan's units take this setting, so the plan would depend on itself (an infinite recursion in dynamic-derivation mode). Take the product from another plan: for a package of the same workspace, import `breakbulk.lib.variants.tools { packages = [ … ]; }` in the workspace's `imports` and use `repo.workspaces.<ws>.tools.<pkg>`.";
 
   # The output name of a root's or doctest's wrapper (`n` a root name, or
   # `<package>/doctest`): `<package>.<kind>.<target>.drv`. A dynamic

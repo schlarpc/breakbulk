@@ -2875,7 +2875,7 @@ in
         grep -qF 'but out-dir-walk does not include them' $log
         grep -qF 'walked.txt (from ' $log
         # The message's stanza is the one used above.
-        grep -qF 'packages.out-dir-walk.stages.buildScriptFiles = { after = "splitDebug"; before = "install"; run = breakbulk.stageHelpers.buildScriptFiles { }; };' $log
+        grep -qF 'packages.out-dir-walk.stages.buildScriptFiles = { after = "splitDebug"; before = "install"; run = breakbulk.lib.stageHelpers.buildScriptFiles { }; };' $log
         grep -qF 'packages.out-dir-walk.checks.buildScriptFiles = null' $log
         [ "$(cat $staged/walked.txt)" = profile ]
         grep -qF 'walked.txt (from ' $walkFailure/testBuildFailure.log
@@ -3431,24 +3431,26 @@ in
   # member's own settings. A member's `test.env` merges over it, its
   # `test.runner` wins, and `extraSources` reaches every member's source
   # view (path packages: app-b, a/inner, shared) but no registry crate's;
-  # a member's `lib.mkForce [ ]` clears it for that member only.
+  # a member's `lib.mkForce [ ]` clears it for that member only. The
+  # runners are named through the module argument as `breakbulk.lib.…`,
+  # the spelling a flake's inline module uses for its `breakbulk` input.
   member-defaults =
     let
       base = [ (oneWs "b") ];
-      md = {
+      md = { breakbulk, ... }: {
         workspaces.main.memberDefaults = {
           env.MD_UNIT = "md";
           test.env = {
             MD_ONLY = "md";
             MD_BOTH = "md";
           };
-          test.runner = breakbulk.testRunners.nextest { };
+          test.runner = breakbulk.lib.testRunners.nextest { };
           # A path: a string would be each member's own `c`.
           extraSources = [ (fixtures + "/multi-ws/c") ];
         };
         packages.app-b.test = {
           env.MD_BOTH = "own";
-          runner = breakbulk.testRunners.direct;
+          runner = breakbulk.lib.testRunners.direct;
         };
       };
       repo = mkRepo (fixtures + "/multi-ws") (base ++ [ md ]);
@@ -3954,7 +3956,7 @@ in
     assert lib.assertMsg (bad == [ ]) "option-assertions: ${builtins.toJSON (lib.getAttrs bad got)}";
     assert lib.assertMsg (
       failed badKey == [
-        "breakbulk: packages.\"foo@>=0.2\" (set in `/checks/key.nix'): a key is a crate name; for some versions only, use `packages.foo = breakbulk.whenVersion \">=0.2\" { … }`"
+        "breakbulk: packages.\"foo@>=0.2\" (set in `/checks/key.nix'): a key is a crate name; for some versions only, use `packages.foo = breakbulk.lib.whenVersion \">=0.2\" { … }`"
       ]
     ) "option-assertions: key: ${builtins.toJSON (failed badKey)}";
     assert lib.assertMsg (fails
@@ -4337,7 +4339,7 @@ in
     ) "ifd-same-plan-product: the tools variant's product: ${builtins.toJSON fromTools}";
     assert lib.assertMsg (
       lib.hasPrefix "breakbulk: the env variable `TOOL` of app@0.1.0's target units (`env` of `packages.app`, its `forTarget` or a `target.<triple>` layer) names `tool`, which the plan `main-${native}-default` builds." message
-      && lib.hasInfix "import `breakbulk.variants.tools { packages = [ … ]; }`" message
+      && lib.hasInfix "import `breakbulk.lib.variants.tools { packages = [ … ]; }`" message
     ) "ifd-same-plan-product: message: ${message}";
     evalCheck "ifd-same-plan-product" message;
 
