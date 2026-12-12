@@ -477,7 +477,9 @@ impl Resolve for Tokens<'_> {
                 Some((name, version)) => format!("{name}-{version}"),
                 None => return err(format!("cannot name the crate source {}", s.crate_src)),
             },
-            Reference::Out(o) => format!("/breakbulk/build/{}", o.out),
+            Reference::Out(o) => {
+                format!("/breakbulk/build/{}", breakbulk_format::traced_key(&o.out))
+            }
             Reference::Empty(_) => return err("the empty directory is not remapped"),
         })
     }
