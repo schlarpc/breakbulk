@@ -27,7 +27,7 @@ these module arguments:
 | `config` | The target's options, as set by everything: `config.traits` (the target's [traits](../explanation/internals/toolchains.md#target-traits)), `config.linkerKind`, `config.packageSet`, … |
 | `pkgs` | The `pkgs` given to `mkRepository` |
 | `name` | The target's name: its triple |
-| `toolchain` | The workspace's [toolchain](../reference/options/workspaces.md#workspacesnametoolchain): `rustc`, `cargo`, … |
+| `toolchain` | The target's [toolchain](../reference/options/targets.md#targetsnametoolchain), the workspace's unless the target sets its own: `rustc`, `cargo`, `facts`, … |
 | `workspace` | The workspace: `name`, and `tools.wasmBindgen` |
 
 Set values with `lib.mkDefault`, so the user's own settings on the target

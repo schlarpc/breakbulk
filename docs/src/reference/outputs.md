@@ -32,7 +32,8 @@ Package settings (`packages.<name>`, `memberDefaults`,
 `sysDefaults.*`) receive these and `package`, the package's lockfile
 entry. Target specs (`targets.<triple>`, `workspaces.<ws>.targets.<triple>`
 and their presets) receive `pkgs`, `breakbulk`, `name` (the triple),
-`toolchain` and `workspace` (the workspace's; see
+`toolchain` (the target's, [`targets.<triple>.toolchain`](options/targets.md#targetsnametoolchain),
+with its facts) and `workspace` (the workspace's; see
 [Write a preset](../how-to/write-a-preset.md)).
 
 `specialArgs` add to these. A `specialArgs` entry with the name of one
@@ -100,6 +101,7 @@ repo = {
       testSystem;            # the system test runs build on, or null
       spec;                  # the resolved target spec
       traits;                # the target's traits
+      toolchain;             # what its plans build with: { rustc; cargo; clippy; }
       canRunTests;           # targets.<triple>.canRunTests: when false, its runs are not in checks, its apps not in apps
     };
 
@@ -184,6 +186,7 @@ All checks and test runs, flattened for a flake's `checks.<system>`:
 | check variant | | `<ws>/<triple>/variant-<v>/check` |
 | docs | `<ws>/<triple>/docs` | `<ws>/<triple>/variant-<v>/docs` |
 | the planning toolchain, when it is not the workspace's ([`planning.pkgs`](options/repository.md#planningpkgs)) | `<ws>/planning-toolchain` | |
+| the same for a target's own toolchain ([`targets.<triple>.toolchain`](options/targets.md#targetsnametoolchain)) | `<ws>/<triple>/planning-toolchain` | |
 | your own | `<name>` of [`checks`](options/repository.md#checks) | |
 
 Each variant's
@@ -408,7 +411,8 @@ On a Nix without dynamic derivations, with both at their defaults, it is:
 - `dynamicDerivations`: the `dynamic-derivations` experimental feature,
   in dynamic mode ([`mode`](options/repository.md#mode)).
 - `importFromDerivation`: `allow-import-from-derivation`. Always in IFD
-  mode. In dynamic mode, only when a workspace's toolchain may be asked
+  mode. In dynamic mode, only when a workspace's toolchain (or a
+  target's) may be asked
   for its version or LLVM (a `rustc` or `cargo` whose `version` is not a
   Rust release, or a Rust release newer than breakbulk's LLVM table), a
   workspace's `defaultTarget` default may read the project's

@@ -63,6 +63,9 @@ Set it as the workspace's
 whose cross toolchains breakbulk is tested with. Your own nixpkgs works
 too.
 
+To keep one toolchain for your own machine and give a target its
+standard library, see [A toolchain per target](#a-toolchain-per-target).
+
 ## The targets
 
 [`workspaces.<ws>.targets`](../reference/options/workspaces.md#workspacesnametargets)
@@ -120,6 +123,79 @@ targets.x86_64-unknown-linux-gnu.linkerKind = "mold";
 
 On your own machine's triple, build scripts and proc macros link with it
 too. [Presets](../reference/presets.md#linkers) lists the kinds.
+
+## A toolchain per target
+
+Every target builds with the workspace's toolchain unless it sets its
+own: [`targets.<triple>.toolchain`](../reference/options/targets.md#targetsnametoolchain).
+You do not need a second workspace at the same path for it.
+
+### Add the target's standard library
+
+Keep nixpkgs' rustc (or any other) for the workspace, and add the
+target's standard library for that target only, with
+[`toolchain.std`](../reference/options/targets.md#targetsnametoolchainstd):
+
+```nix
+{ pkgs, ... }:
+{
+  workspaces.default.targets = {
+    x86_64-unknown-linux-gnu = { };
+    aarch64-unknown-linux-gnu = { };
+  };
+  # The aarch64 standard library that nixpkgs builds with its own rustc.
+  targets.aarch64-unknown-linux-gnu.toolchain.std =
+    pkgs.pkgsCross.aarch64-multiplatform.buildPackages.rustc.unwrapped;
+}
+```
+
+The standard library must come from the same rustc as the workspace's
+toolchain; rustc rejects one that another compiler built. Where to get
+one:
+
+| Workspace's toolchain | `std` |
+| --- | --- |
+| nixpkgs' `rustc` | `pkgsCross.<platform>.buildPackages.rustc.unwrapped`, for example `pkgsCross.aarch64-multiplatform` or `pkgsCross.riscv64`. nixpkgs builds it with the rustc you already have, and its binary cache has the common ones. |
+| rust-overlay's `rust-bin.stable."<version>".minimal` | The same release with the target: `rust-bin.stable."<version>".minimal.override { targets = [ "<triple>" ]; }`. |
+
+Build scripts and proc macros run on your machine, so they build with the
+workspace's toolchain as it is. They are the same derivations in the
+native plans and in the target's, and are built once.
+
+### A toolchain of its own
+
+A target can also have a whole toolchain of its own, for example
+rust-overlay's for a board while the workspace keeps nixpkgs' rustc:
+
+```nix
+{ pkgs, ... }:
+let
+  device = "aarch64-unknown-linux-gnu";
+  deviceRust = pkgs.rust-bin.stable."1.95.0".minimal.override { targets = [ device ]; };
+in
+{
+  workspaces.default.targets = {
+    x86_64-unknown-linux-gnu = { };
+    ${device} = { };
+  };
+  targets.${device}.toolchain = {
+    rustc = deviceRust;
+    cargo = deviceRust;
+  };
+}
+```
+
+Cargo uses one rustc for all the crates of a build, build scripts and
+proc macros included. So with another rustc, the target's build scripts
+and proc macros are built again with it, apart from the native ones, and
+they link with the linker chosen for that rustc. If the two toolchains
+are one release, prefer `std` above.
+
+A target's toolchain takes the options of the workspace's: `clippy` for
+clippy variants, `planning` when [planning runs on another
+system](multi-system.md#a-configuration-that-plans-on-your-machine),
+and `facts`. The dev shell has the toolchain of its
+[`devShell.target`](../reference/options/workspaces.md#workspacesnamedevshelltarget).
 
 ## The outputs
 

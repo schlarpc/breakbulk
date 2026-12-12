@@ -132,7 +132,11 @@ aarch64-linux builder (or a cache that has them).
   ```
 
   The check `<ws>/planning-toolchain` (in `repo.checks`) fails when the
-  two are not one release.
+  two are not one release. A target with a toolchain of its own
+  ([`targets.<triple>.toolchain`](../reference/options/targets.md#targetsnametoolchain))
+  needs the same in its `toolchain.planning`, and its check is
+  `<ws>/<triple>/planning-toolchain`. A target's added standard library
+  (`toolchain.std`) needs nothing: planning does not read it.
 - The planning system must be of the same operating system and pointer
   width as the configuration's: x86_64-linux for aarch64-linux, not for
   i686-linux or a Mac.

@@ -268,7 +268,10 @@ plan’s target is another triple; on the build machine’s
 own triple, host units’ ` -C linker ` and ` RUSTC_LINKER `
 are rewritten to it\. One linker for every plan, so the
 host units of a native plan and of a cross plan are the
-same derivations\.
+same derivations\. A target with a rustc of its own
+([` targets.<triple>.toolchain `](targets\.md\#targetsnametoolchain))
+builds its host units with that rustc, and by default
+links them with the linker of kind ` linkerKind ` for it\.
 
 *Type:*
 string or absolute path or package
@@ -958,7 +961,9 @@ module
 
 The toolchain this workspace is planned and built with\. Any
 rustc/cargo pair works: nixpkgs, rust-overlay, fenix\. A single
-package that provides both may be given for both\.
+package that provides both may be given for both\. A target
+can add its standard library to it, or have a toolchain of its
+own ([` targets.<triple>.toolchain `](targets\.md\#targetsnametoolchain))\.
 
 *Type:*
 submodule
@@ -1027,8 +1032,7 @@ otherwise read from its attributes, its own tables or
 the toolchain itself (` breakbulk.toolchainFacts.of `)\.
 Set one only for a source-built, forked or patched
 toolchain those misjudge; ` null ` keeps breakbulk’s own
-answer\. Presets read the result as ` toolchain.facts `,
-so one setting here serves every target\.
+answer\. Presets read the result as ` toolchain.facts `, so one setting here serves every target whose rustc is the workspace’s\.
 
 *Type:*
 submodule
@@ -1875,11 +1879,12 @@ As ` rustcWrapper `, for workspace members only, as Cargo’s
 Cargo starts ` [<rustcWrapper>] <wrapper> <rustc> ARGS… ` for
 members, so dependencies stay shared with a variant without
 it\. Clippy’s is clippy-driver
-([` breakbulk.variants.clippy `](\.\./presets\.md\#clippy) sets it);
+([` breakbulk.variants.clippy `](\.\./presets\.md\#clippy) sets it,
+as ` { toolchain }: "${toolchain.clippy}/bin/clippy-driver" `);
 ` wrapperEnv ` and ` wrapperConfig ` say what it reads\.
 
 *Type:*
-null or string
+null or string or function that evaluates to a(n) string
 
 *Default:*
 
@@ -1914,10 +1919,14 @@ shared with a variant without it\.
 The planner checks that ` <wrapper> <rustc> --print sysroot `
 prints rustc’s sysroot: a rustc driver must be built for this
 rustc, as a driver with its own sysroot makes the units name
-that sysroot’s crates\.
+that sysroot’s crates\. A target with a toolchain of its own
+([` targets.<triple>.toolchain `](targets\.md\#targetsnametoolchain))
+needs a driver built for that rustc: a function
+` { toolchain }: … ` gets each plan’s (` rustc `, ` cargo `,
+` clippy `)\.
 
 *Type:*
-null or string
+null or string or function that evaluates to a(n) string
 
 *Default:*
 

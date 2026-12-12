@@ -64,7 +64,13 @@ fenix, including a toolchain made from your `rust-toolchain.toml`. Set it
 as the workspace's
 [`toolchain`](../reference/options/workspaces.md#workspacesnametoolchain).
 breakbulk runs your own cargo, so resolver and lockfile behavior match
-your local builds.
+your local builds. A target can add its standard library to that
+toolchain, or have one of its own
+([A toolchain per target](../how-to/targets.md#a-toolchain-per-target)):
+with an added standard library, build scripts and proc macros still
+build with the workspace's rustc, and are shared with the other targets'
+plans; with another rustc, Cargo builds them with it, as it builds
+everything in one invocation with one rustc.
 
 Nightly and build-std work when you bring a nightly. breakbulk's defaults
 never need one.

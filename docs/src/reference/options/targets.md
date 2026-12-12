@@ -600,7 +600,7 @@ imports (` breakbulk.presets.* `, a preset with its options bound,
 such as ` breakbulk.presets.windows { inherit sdk; } `, or a module
 of your own)\. It is evaluated once per workspace that builds this
 triple, with the module arguments ` pkgs `, ` name ` (the triple) and
-` toolchain ` (the workspace’s), and reads the target’s other
+` toolchain ` (the target’s ` toolchain `, with its facts), and reads the target’s other
 options (` config.traits `, ` config.linkerKind `, …)\. The built-in
 presets set their fields with ` lib.mkDefault ` (lists
 concatenate; use ` lib.mkForce ` to replace one), so fields set
@@ -901,6 +901,387 @@ null
 
 ```nix
 "aarch64-linux"
+```
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
+## `targets.<name>.toolchain`
+
+The toolchain this target’s plans build with\. By default the
+workspace’s ([` workspaces.<ws>.toolchain `](workspaces\.md\#workspacesnametoolchain)),
+whose rustc may lack the target’s standard library: ` std ` adds
+it\. Cargo runs one rustc for a plan’s host units (build scripts,
+proc macros and their dependencies) and its target units, so:
+
+ - With ` std ` alone, the target units build with the workspace’s
+   rustc and the added standard library, and the host units with
+   the workspace’s rustc as it is: they are the same derivations as
+   in the workspace’s other plans\.
+ - With a ` rustc ` of its own, the target’s plans build every unit
+   with it, host units included, which are then this target’s
+   own\. Their linker is chosen for this rustc
+   ([` workspaces.<ws>.host.linker `](workspaces\.md\#workspacesnamehostlinker))\.
+
+Presets pick tools for this toolchain (its ` facts `), so a preset
+sets none of it\. The dev shell has the toolchain of
+[` devShell.target `](workspaces\.md\#workspacesnamedevshelltarget)\.
+
+*Type:*
+submodule
+
+*Default:*
+
+```nix
+{ }
+```
+
+*Example:*
+
+```nix
+# nixpkgs' rustc, with the standard library nixpkgs builds with it
+# for its aarch64 cross toolchain.
+{ std = pkgsCross.aarch64-multiplatform.buildPackages.rustc.unwrapped; }
+
+```
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
+## `targets.<name>.toolchain.cargo`
+
+cargo (with ` bin/cargo `)\.
+
+*Type:*
+package
+
+*Default:*
+the workspace’s (` workspaces.<ws>.toolchain.cargo `)
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
+## `targets.<name>.toolchain.clippy`
+
+clippy (with ` bin/clippy-driver `), for clippy variants
+([` breakbulk.variants.clippy `](\.\./presets\.md\#clippy))\.
+It must be built for the same rustc: planning compares
+` clippy-driver <rustc> --print sysroot ` with rustc’s
+sysroot and fails when they differ\. The default is
+nixpkgs’ clippy with nixpkgs’ rustc, and ` rustc ` itself
+otherwise, as a rustup-style toolchain with the clippy
+component (rust-overlay’s default profile, fenix’s
+` toolchain `) has ` bin/clippy-driver `\.
+
+*Type:*
+package
+
+*Default:*
+
+```nix
+if rustc is the workspace's then the workspace's clippy else if rustc == pkgs.rustc then pkgs.clippy else rustc
+```
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
+## `targets.<name>.toolchain.facts`
+
+Facts about this toolchain that breakbulk would
+otherwise read from its attributes, its own tables or
+the toolchain itself (` breakbulk.toolchainFacts.of `)\.
+Set one only for a source-built, forked or patched
+toolchain those misjudge; ` null ` keeps breakbulk’s own
+answer\. Presets read the result as ` toolchain.facts `\.
+
+*Type:*
+submodule
+
+*Default:*
+
+```nix
+{ }
+```
+
+*Example:*
+
+```nix
+{ llvmMajor = 22; bundledLld = false; }
+```
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
+## `targets.<name>.toolchain.facts.bundledLld`
+
+Whether the toolchain ships its own lld
+(` rust-lld `, and ` gcc-ld ` for the C driver), as
+rust-lang’s builds do: where rustc then links
+Linux targets with it, the presets link with
+nixpkgs’ lld (the ` lld ` linker kind), and macOS
+targets link with the toolchain’s ` rust-lld `\.
+` null `: false for a rustc with ` llvmPackages `
+(nixpkgs’, built with ` --disable-lld `), true
+otherwise\.
+
+*Type:*
+null or boolean
+
+*Default:*
+the workspace’s when rustc is the workspace’s; else ` null `
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
+## `targets.<name>.toolchain.facts.capabilities`
+
+What this toolchain can do, where breakbulk would
+otherwise decide it from the rustc and cargo
+versions (or, for a toolchain whose ` version `
+attribute is missing or not a Rust release, such
+as fenix’s, by asking them through
+import-from-derivation)\. The planner and the
+instantiator read nothing else\. Whether Cargo
+allows unstable features is not one of them: the
+planner asks the cargo it runs\.
+
+*Type:*
+submodule
+
+*Default:*
+
+```nix
+{ }
+```
+
+*Example:*
+
+```nix
+{ remapPathScope = false; }
+```
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
+## `targets.<name>.toolchain.facts.capabilities.remapPathScope`
+
+rustc takes ` --remap-path-scope ` (default: rustc 1\.95 or later)\.
+Without it, every unit remaps every path scope, so debug info names
+no real source paths even where it is split off\.
+
+*Type:*
+null or boolean
+
+*Default:*
+the workspace’s when rustc and cargo are the workspace’s; else ` null `
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
+## `targets.<name>.toolchain.facts.capabilities.trimPaths`
+
+Cargo has the ` trim-paths ` profile setting (default: Cargo 1\.101 or
+later, nightly 1\.101 included)\. The planner then turns it on when the
+project has not\.
+
+*Type:*
+null or boolean
+
+*Default:*
+the workspace’s when rustc and cargo are the workspace’s; else ` null `
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
+## `targets.<name>.toolchain.facts.llvmMajor`
+
+The major release of the LLVM inside rustc: the
+LLVM tools presets take from nixpkgs (lld,
+clang, lld-link, llvm-ar) are of this release\.
+` null `: nixpkgs’ rustc’s own ` llvmPackages `, else
+breakbulk’s table of Rust releases
+(` breakbulk.llvmVersions `), else ` rustc -vV `\.
+
+*Type:*
+null or signed integer
+
+*Default:*
+the workspace’s when rustc is the workspace’s; else ` null `
+
+*Example:*
+
+```nix
+23
+```
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
+## `targets.<name>.toolchain.facts.llvmPackages`
+
+The nixpkgs LLVM package set those tools come from
+(it also gives ` llvmMajor `)\. ` null `: nixpkgs’
+rustc’s own, else ` pkgs.llvmPackages_<llvmMajor> `\.
+
+*Type:*
+null or raw value
+
+*Default:*
+the workspace’s when rustc is the workspace’s; else ` null `
+
+*Example:*
+
+```nix
+pkgs.llvmPackages_23
+```
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
+## `targets.<name>.toolchain.facts.wasiSdkVersion`
+
+The wasi-sdk release whose wasi-libc the
+toolchain bundles for ` wasm32-wasip2 `: C code
+compiles against its headers
+(` presets.wasmComponent { withC = true; } `)\.
+` null `: from breakbulk’s table of Rust releases
+(lib/wasi-sdk\.nix)\.
+
+*Type:*
+null or string
+
+*Default:*
+the workspace’s when rustc is the workspace’s; else ` null `
+
+*Example:*
+
+```nix
+"33"
+```
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
+## `targets.<name>.toolchain.planning`
+
+The toolchain the planner runs: this toolchain built
+for the system of [` planning.pkgs `](repository\.md\#planningpkgs)\.
+Planning on another system than the units’ needs it, as
+the planner runs rustc, cargo and the variants’ rustc
+drivers there; breakbulk finds nixpkgs’ own toolchain in
+` planning.pkgs `, and any other must be given (a
+rust-overlay toolchain: the same ` rust-bin ` expression
+in the planning package set)\. Its ` rustc -vV ` must be
+this toolchain’s but for the ` host: ` line, and its ` cargo -V ` the same:
+` repo.checks."<ws>/planning-toolchain" ` checks both (` <ws>/<triple>/planning-toolchain ` for a target’s own)\.
+
+*Type:*
+submodule
+
+*Default:*
+
+```nix
+{ }
+```
+
+*Example:*
+
+```nix
+{
+  rustc = planningPkgs.rust-bin.stable."1.95.0".minimal;
+  cargo = planningPkgs.rust-bin.stable."1.95.0".minimal;
+}
+
+```
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
+## `targets.<name>.toolchain.planning.cargo`
+
+The target’s ` cargo ` built for the planning system\.
+
+*Type:*
+package
+
+*Default:*
+the workspace’s when ` cargo ` is the workspace’s; else ` cargo ` when [` planning.pkgs `](repository\.md\#planningpkgs) is for the units’ system; on another system, ` planning.pkgs.cargo ` when ` cargo ` is ` pkgs.cargo `; else required
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
+## `targets.<name>.toolchain.planning.clippy`
+
+The target’s ` clippy ` built for the planning system\.
+
+*Type:*
+package
+
+*Default:*
+the workspace’s when ` clippy ` is the workspace’s; else ` clippy ` when [` planning.pkgs `](repository\.md\#planningpkgs) is for the units’ system; on another system, ` planning.pkgs.clippy ` when ` clippy ` is ` pkgs.clippy `, and ` planning.rustc ` when ` clippy ` is ` rustc `; else required
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
+## `targets.<name>.toolchain.planning.rustc`
+
+The target’s ` rustc ` built for the planning system\.
+
+*Type:*
+package
+
+*Default:*
+the workspace’s when ` rustc ` is the workspace’s; else ` rustc ` when [` planning.pkgs `](repository\.md\#planningpkgs) is for the units’ system; on another system, ` planning.pkgs.rustc ` when ` rustc ` is ` pkgs.rustc `; else required
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
+## `targets.<name>.toolchain.rustc`
+
+rustc (with ` bin/rustc ` and ` bin/rustdoc `)\.
+
+*Type:*
+package
+
+*Default:*
+the workspace’s (` workspaces.<ws>.toolchain.rustc `)
+
+*Declared by:*
+ - [lib/modules/target-spec\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/target-spec.nix)
+
+## `targets.<name>.toolchain.std`
+
+The target’s standard library, added to ` rustc `: a package
+with ` lib/rustlib/<triple>/ `, built by this rustc (rustc
+rejects a standard library another compiler built)\. breakbulk
+makes a toolchain whose sysroot is rustc’s with that directory
+added, and the plan’s target units build with it\. The host
+units (build scripts, proc macros and their dependencies)
+build with ` rustc ` as given, so with the workspace’s rustc
+they are the same derivations as in every other plan of the
+workspace\.
+
+For nixpkgs’ rustc, nixpkgs’ cross toolchain has one:
+` pkgsCross.<platform>.buildPackages.rustc.unwrapped ` (nixpkgs
+builds it with the build machine’s rustc, and its binary cache
+has the common ones)\. For a rust-overlay toolchain, the same
+release with the target
+(` rust-bin.stable."<version>".minimal.override { targets = [ "<triple>" ]; } `)
+has one\.
+
+*Type:*
+null or package
+
+*Default:*
+
+```nix
+null
+```
+
+*Example:*
+
+```nix
+pkgsCross.aarch64-multiplatform.buildPackages.rustc.unwrapped
 ```
 
 *Declared by:*
