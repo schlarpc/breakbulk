@@ -104,13 +104,16 @@ one `/`-separated segment, `**` across any number) and derivations:
   checkGroups = {
     clippy = [ "*/*/variant-clippy/**" ];
     fmt = [ "*/fmt" ];
+    notFmt = [ "**" "!*/fmt" ];
   };
 }
 ```
 
 `nix build .#checks.x86_64-linux.clippy` then builds every clippy
-variant's check. A pattern that matches no check is an evaluation error,
-since it is most likely a typo.
+variant's check. A pattern that starts with `!` takes what it matches out
+of the group, wherever it stands in the list: `notFmt` is every check but
+formatting, for code that is not rustfmt-clean yet. A pattern that
+matches no check is an evaluation error, since it is most likely a typo.
 
 ## Keep test output as an artifact
 

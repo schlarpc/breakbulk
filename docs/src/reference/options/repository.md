@@ -32,7 +32,10 @@ Named groups of checks, each an aggregate check in ` repo.checks `
 installable\. Each item is a glob over check names, where ` * `
 matches within one ` / `-separated segment and ` ** ` any number of
 segments, or a derivation to include as is\. A pattern that
-matches no check is an error, as is a name that is already a
+starts with ` ! ` takes the checks it matches out of what the
+group’s other patterns select, wherever it is in the list:
+` [ "**" "!*/fmt" ] ` is every check but formatting\. A pattern
+(with or without ` ! `) that matches no check is an error, as is a name that is already a
 check, a prefix group (every proper prefix of a check name is
 one) or ` all `\.
 
@@ -52,6 +55,7 @@ attribute set of list of (string or package)
   clippy = [ "*/*/variant-clippy/**" ];
   fmt = [ "*/fmt" ];
   release = [ "host/*/variant-release/**" self.packages.x86_64-linux.docs ];
+  notFmt = [ "**" "!*/fmt" ];
 }
 
 ```

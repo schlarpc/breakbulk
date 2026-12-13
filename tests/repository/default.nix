@@ -1205,9 +1205,10 @@ in
 
   # Check groups over the three workspaces: every proper prefix of a check
   # name holds exactly the checks under it, `all` every check, and
-  # checkGroups select by glob and take derivations; a group name that
-  # is taken, a workspace named `all` and a pattern that matches nothing
-  # are evaluation errors.
+  # checkGroups select by glob and take derivations, and `!` patterns take
+  # checks out wherever they stand; a group name that is taken, a
+  # workspace named `all` and a pattern (or `!` pattern) that matches
+  # nothing are evaluation errors.
   check-groups =
     let
       groupsRepo =
@@ -1231,6 +1232,10 @@ in
             extra = [
               "a/**"
               marker
+            ];
+            notBuilds = [
+              "!*/*/*/build"
+              "**"
             ];
           };
           # A user's own leaf, in the groups of its name.
@@ -1305,6 +1310,21 @@ in
       lib.filter (n: !(lib.hasPrefix "derivations/" n)) (entriesOf "extra") == under "a"
       && lib.any (lib.hasPrefix "derivations/0-marker") (entriesOf "extra")
     ) "check-groups: extra holds ${toString (entriesOf "extra")}";
+    assert lib.assertMsg (
+      entriesOf "notBuilds" == lib.filter (n: !(lib.elem n (entriesOf "builds"))) leaves
+    ) "check-groups: notBuilds holds ${toString (entriesOf "notBuilds")}";
+    assert lib.assertMsg (
+      !(builtins.tryEval
+        (groupsRepo [
+          {
+            checkGroups.none = [
+              "**"
+              "!c/**"
+            ];
+          }
+        ]).checks.none.drvPath
+      ).success
+    ) "check-groups: a ! pattern matching nothing";
     assert lib.assertMsg (failsOn [
       { checkGroups.a = [ "b/**" ]; }
     ]) "check-groups: a group named like a prefix group";

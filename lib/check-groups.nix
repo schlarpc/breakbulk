@@ -9,6 +9,8 @@
 #
 # Patterns are over `/`-separated segments: `*`, `?` and `[...]` within
 # one segment (util.globComponentRegex), `**` for any number of segments.
+# A user group's `!<pattern>` items take what they match out of what its
+# other patterns select, in any order.
 { lib, util }:
 let
   inherit (lib)
@@ -76,9 +78,10 @@ let
       userGroup =
         gName: items:
         let
-          patterns = lib.filter builtins.isString items;
+          strings = lib.filter builtins.isString items;
+          isExclude = lib.hasPrefix "!";
           drvs = lib.filter (x: !builtins.isString x) items;
-          selected = map (
+          matching =
             pat:
             let
               m = filterAttrs (n: _: matches pat n) checks;
@@ -86,11 +89,14 @@ let
             if m == { } then
               throw "breakbulk: checkGroups.${gName}: the pattern `${pat}` matches no check; the checks are ${concatStringsSep ", " leafNames}"
             else
-              m
-          ) patterns;
+              m;
+          selected = map matching (lib.filter (x: !isExclude x) strings);
+          excluded = lib.concatMap (x: attrNames (matching (lib.removePrefix "!" x))) (
+            lib.filter isExclude strings
+          );
         in
         aggregate pkgs gName (
-          lib.foldl' (a: b: a // b) { } selected
+          removeAttrs (lib.foldl' (a: b: a // b) { } selected) excluded
           // lib.listToAttrs (
             lib.imap0 (i: d: lib.nameValuePair "derivations/${toString i}-${d.name or "item"}" d) drvs
           )
