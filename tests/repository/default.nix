@@ -2825,8 +2825,9 @@ in
     assert lib.assertMsg (badReqs == [ ]) "version-req: isReq wrong for ${builtins.toJSON badReqs}";
     evalCheck "version-req" "ok";
 
-  # The dev shell: CARGO_BUILD_TARGET, inputs of the packages present, and
-  # the warning for CARGO_* variables.
+  # The dev shell: CARGO_BUILD_TARGET, inputs of the packages present, the
+  # warning for CARGO_* variables, and the one for ~/.cargo/config.toml,
+  # which BREAKBULK_ALLOW_CARGO_HOME_CONFIG silences.
   devshell =
     let
       shell = provided.workspaces.main.devShell;
@@ -2845,6 +2846,13 @@ in
         grep -q 'CARGO_INCREMENTAL is set' warnings
         grep -q 'RUSTFLAGS is set' warnings
         ! grep -q CARGO_TARGET_DIR warnings
+        ! grep -q 'config.toml exists' warnings
+        mkdir -p $HOME/.cargo
+        touch $HOME/.cargo/config.toml
+        ( eval "$shellHook" ) 2> home-warnings
+        grep -q "$HOME/.cargo/config.toml exists" home-warnings
+        ( BREAKBULK_ALLOW_CARGO_HOME_CONFIG=1; eval "$shellHook" ) 2> allowed-warnings
+        ! grep -q 'config.toml exists' allowed-warnings
         touch $out_
       '';
 

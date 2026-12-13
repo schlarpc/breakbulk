@@ -55,7 +55,9 @@
 #    terminal, the network and credentials) and RUSTFLAGS, RUSTDOCFLAGS,
 #    RUSTC, RUSTDOC, RUSTC_WRAPPER, RUSTC_WORKSPACE_WRAPPER; and for a Cargo
 #    config file in $CARGO_HOME (default ~/.cargo), which the planner does
-#    not read either.
+#    not read either, unless BREAKBULK_ALLOW_CARGO_HOME_CONFIG is set: the
+#    file is the user's, not the project's, so the user's environment says
+#    whether it matters.
 #
 # Limits: binaries go to target/<triple>/…; an input missing from the
 # configuration can work locally (from the union, or from the user's
@@ -281,11 +283,13 @@ pkgs.mkShell {
           __breakbulk_warn "$__bb_v is set in your environment. breakbulk's planner does not see it, so Nix builds will differ from local cargo; move the setting into the project's .cargo/config.toml." ;;
       esac
     done
-    for __bb_f in "''${CARGO_HOME:-$HOME/.cargo}"/config.toml "''${CARGO_HOME:-$HOME/.cargo}"/config; do
-      if [ -f "$__bb_f" ]; then
-        __breakbulk_warn "$__bb_f exists. breakbulk's planner reads only the project's own Cargo config; settings there that change the build do not reach Nix builds."
-      fi
-    done
+    if [ -z "''${BREAKBULK_ALLOW_CARGO_HOME_CONFIG:-}" ]; then
+      for __bb_f in "''${CARGO_HOME:-$HOME/.cargo}"/config.toml "''${CARGO_HOME:-$HOME/.cargo}"/config; do
+        if [ -f "$__bb_f" ]; then
+          __breakbulk_warn "$__bb_f exists. breakbulk's planner reads only the project's own Cargo config; settings there that change the build do not reach Nix builds. If it changes nothing that is built (credentials, aliases, the terminal), set BREAKBULK_ALLOW_CARGO_HOME_CONFIG=1 in your environment to silence this."
+        fi
+      done
+    fi
     unset __bb_v __bb_f __bb_own __bb_planned
     unset -f __breakbulk_warn
   '';

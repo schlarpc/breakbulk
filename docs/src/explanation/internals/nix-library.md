@@ -29,7 +29,7 @@ The planner always passes `--target`, and local Cargo without it behaves differe
 - merges package env in `Cargo.lock` order, then the target's `env`, then the Cargo env config above, then [`devShell.env`](../../reference/options/workspaces.md#workspacesnamedevshellenv), where `null` removes a variable and its derivation from the shell's inputs. A variable that packages set to different values is a warning when the shell starts, unless the Cargo env config or `devShell.env` sets it, as are the Cargo env config's own warnings (a config file that does not parse);
 - puts [`devShell.packages`](../../reference/options/workspaces.md#workspacesnamedevshellpackages) on `PATH` with the toolchain;
 - sets its variables both as derivation attributes and from its `shellHook`, and names the cargo-env.json tool paths in the hook too, because `mkShell { inputsFrom = [ … ]; }` keeps only another shell's inputs and hook;
-- warns about `CARGO_*` variables in the user's environment that the planner will not see.
+- warns about `CARGO_*` variables in the user's environment that the planner will not see, and about a Cargo config file in `$CARGO_HOME`, unless `BREAKBULK_ALLOW_CARGO_HOME_CONFIG` is set (the file is the user's, so the user's environment decides).
 
 Limits, documented: binaries move to `target/<triple>/…`; a missing input declaration can work locally and fail in Nix; and for same-triple presets (static glibc, zig) local Cargo cannot keep target env away from host build scripts.
 

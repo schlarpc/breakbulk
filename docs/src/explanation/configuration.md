@@ -406,6 +406,15 @@ runs that fallback.
 Do not change the variables from items 3 and 4 unless you must. Then
 local Cargo builds with other flags than Nix does.
 
+When the shell starts, it warns about settings that change what local
+Cargo builds but that breakbulk's planner never sees: `CARGO_*`
+variables and `RUSTFLAGS` (and the like) in your environment, and a
+Cargo config file in `$CARGO_HOME` (`~/.cargo/config.toml`). Move such
+settings into the project's `.cargo/config.toml`. If your
+`~/.cargo/config.toml` changes nothing that is built (credentials,
+aliases, terminal settings), set `BREAKBULK_ALLOW_CARGO_HOME_CONFIG=1`
+in your environment to silence its warning.
+
 Tools the project needs locally go in
 [`devShell.packages`](../reference/options/workspaces.md#workspacesnamedevshellpackages):
 
