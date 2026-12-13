@@ -1628,6 +1628,39 @@ in
   # `memberDefaults`' `null`. The
   # integration tests, with and without the libtest harness, read both at
   # their paths; the example reads `tests/`.
+  # `test.runSources`: with proto's `testdata/` (read by its integration
+  # tests when they run) for test runs only, an edit to it changes no unit,
+  # not even a test compile, and re-runs the tests, which find it (the
+  # tests check the unedited content).
+  test-run-sources =
+    let
+      runOnly = {
+        packages.proto.test = {
+          sourceScope = lib.mkForce [ ];
+          runSources = [ "testdata" ];
+        };
+      };
+      before = testOnlyRepo null [ runOnly ];
+      after = testOnlyRepo editTestdata [ runOnly ];
+      runOf = repo: (inst repo).testRuns.proto.read.drvPath;
+    in
+    assert lib.assertMsg (
+      changedUnits before after == [ ]
+    ) "test-run-sources: a testdata edit changed ${builtins.toJSON (changedUnits before after)}";
+    assert lib.assertMsg (
+      runOf before != runOf after
+    ) "test-run-sources: the edit left proto's test run unchanged";
+    pkgs.runCommand "test-run-sources"
+      {
+        read = (inst before).testRuns.proto.read;
+        datadriven = (inst before).testRuns.proto.datadriven;
+      }
+      ''
+        grep -q 'test reads_fixtures ... ok' $read/log
+        grep -q 'datadriven: ok' $datadriven/log
+        touch $out
+      '';
+
   test-only =
     let
       runOf = repo: (inst repo).testRuns.proto.read.drvPath;
@@ -2282,7 +2315,7 @@ in
           "${missing} `packages.test-reads.extraSources`, or to `packages.test-reads.test.sourceScope`"
         ];
         testRun = expectFailure "view-hints-test-run" i.testRuns.run-reads.reads [
-          "${missing} `packages.run-reads.extraSources`, or to `packages.run-reads.test.sourceScope`"
+          "${missing} `packages.run-reads.test.runSources` for the package's test runs only, or to `packages.run-reads.test.sourceScope` when its test compiles read it too"
         ];
         doctest = expectFailure "view-hints-doctest" i.doctestDrvs.doc-reads [
           "${missing} `packages.doc-reads.extraSources`, or to `packages.doc-reads.test.sourceScope`"
@@ -2302,6 +2335,7 @@ in
         unnamed = expectFailure "view-hints-unnamed" i.testRuns.unnamed-reads.reads [
           "hint: the run failed without naming a path (`called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound"
           "this run's view holds only `crates/unnamed-reads`."
+          "`packages.unnamed-reads.test.runSources`"
           "`packages.unnamed-reads.test.sourceScope`"
         ];
         # A predicted unit whose prediction fell back sees its own view: the

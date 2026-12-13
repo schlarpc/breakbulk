@@ -695,6 +695,9 @@ let
             for every unit.
           - `runFiles`: [`test.runFiles`](#packagesnametestrunfiles), for
             test runs.
+          - `runSources`: [`test.runSources`](#packagesnametestrunsources),
+            added for test runs and its paths inside the package taken out
+            for every other unit.
 
           An entry runs after the entries its `after` names and before
           those its `before` names; one with neither runs after every
@@ -777,6 +780,38 @@ let
             evaluation error. A test unit or
             test run that fails naming a path outside its source view ends
             with a hint naming the path and this option.
+
+            Files the tests read only while they run belong in
+            [`test.runSources`](#packagesnametestrunsources) instead: an
+            edit to them then re-runs the tests without recompiling them.
+          '';
+        };
+        runSources = mkOption {
+          type = types.listOf (types.either types.path types.str);
+          default = [ ];
+          example = [ "../../resources/test/fixtures" ];
+          description = ''
+            Paths (paths, or strings relative to the package directory)
+            that only this package's test runs see: files tests read while
+            they run, not when they compile. Editing them re-runs the tests
+            and rebuilds no test binary, where
+            [`test.sourceScope`](#packagesnametestsourcescope) would
+            rebuild the test compiles too. A path outside the package is
+            added to the run views. A path inside the package is also
+            removed from the views of every other unit, its test compiles
+            and doctests included. Bench runs read the same views; doctests
+            compile and run at once, so they get none of these paths. The
+            built-in entry `sources.runSources` of ${pipeline} applies it,
+            after `runFiles`. An entry outside the repository, or one that
+            does not exist, is an evaluation error.
+
+            The test must find the files at run time: relative to its
+            working directory, which is the package directory of its view,
+            or through the `CARGO_MANIFEST_DIR` environment variable. A
+            path the test builds at compile time
+            (`env!("CARGO_MANIFEST_DIR")`, `include_str!`) names the test
+            compile's view, which does not hold them: use `test.sourceScope`
+            for those.
           '';
         };
         runFiles = mkOption {

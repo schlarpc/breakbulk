@@ -666,24 +666,42 @@ const PREDICTION_MISSES: &str = "source prediction finds the files of `mod` item
      `include*!` with literal paths, not files a proc macro, a build script or a `macro_rules!` of \
      another crate reads";
 
+/// The kind of unit that missed a path, which decides the options
+/// [`adds`] offers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reader {
+    /// A build script's run, which reads neither test option.
+    BuildScriptRun,
+    /// A compile or a doctest: `test.sourceScope` reaches the test ones.
+    Compile,
+    /// A test run: `test.runSources` reaches it without the test
+    /// compiles.
+    TestRun,
+}
+
 /// What adds the missing path `rel` (relative to the repository root) to
 /// `view`, as a clause after "if it is in the repository, ": the option
 /// with the string it takes (relative to the package directory), or the
 /// `sources` entry that left it out. `opt`: the package's options
-/// ([`option_prefix`]); `test_units`: whether to offer
-/// `test.sourceScope`, which a build script's run does not read.
-pub fn adds(opt: &str, view: &SourceView, rel: &str, test_units: bool) -> String {
+/// ([`option_prefix`]).
+pub fn adds(opt: &str, view: &SourceView, rel: &str, reader: Reader) -> String {
     let s = package_relative(&view.package_dir, rel);
     match step_of(view, rel) {
         Some(PREDICT) => format!("add `\"{s}\"` to `{opt}.predictSources.keep`"),
         Some(step) => {
             format!("add it in a `{opt}.sources` entry after `{step}`, or change that entry")
         }
-        None if test_units => format!(
-            "add `\"{s}\"` to `{opt}.extraSources`, or to `{opt}.test.sourceScope` for the \
-             package's test units only"
-        ),
-        None => format!("add `\"{s}\"` to `{opt}.extraSources`"),
+        None => match reader {
+            Reader::BuildScriptRun => format!("add `\"{s}\"` to `{opt}.extraSources`"),
+            Reader::Compile => format!(
+                "add `\"{s}\"` to `{opt}.extraSources`, or to `{opt}.test.sourceScope` for the \
+                 package's test units only"
+            ),
+            Reader::TestRun => format!(
+                "add `\"{s}\"` to `{opt}.test.runSources` for the package's test runs only, or \
+                 to `{opt}.test.sourceScope` when its test compiles read it too"
+            ),
+        },
     }
 }
 
@@ -709,7 +727,7 @@ fn link_hint(
     rel: &str,
     target: &str,
     outside: bool,
-    test_units: bool,
+    reader: Reader,
 ) -> String {
     let is = format!("`{rel}` is a symbolic link to `{target}`");
     if outside {
@@ -720,7 +738,7 @@ fn link_hint(
              should hold"
         );
     }
-    let adds = adds(opt, view, target, test_units);
+    let adds = adds(opt, view, target, reader);
     match step_of(view, target) {
         Some(PREDICT) => format!(
             "{is}, which is not in this unit's predicted view; if the unit reads it, {adds}"
@@ -739,12 +757,12 @@ fn link_hint(
 }
 
 /// One hint line per path [`find`] finds, at most [`MAX_HINTS`].
-/// `test_units`: whether to offer `test.sourceScope` ([`adds`]).
+/// `reader`: the unit that missed them ([`adds`]).
 pub fn hint_lines(
     package: &str,
     view: &SourceView,
     found: &[Found],
-    test_units: bool,
+    reader: Reader,
 ) -> Vec<String> {
     let opt = option_prefix(package);
     let at = |rel: &str, entry: &str| {
@@ -763,7 +781,7 @@ pub fn hint_lines(
             Found::Removed { rel, step, .. } if step == PREDICT => format!(
                 "`{rel}` is not in this unit's predicted view: {PREDICTION_MISSES}; if it is in \
                  the repository, {}",
-                adds(&opt, view, rel, test_units)
+                adds(&opt, view, rel, reader)
             ),
             Found::Removed {
                 rel, step, entry, ..
@@ -780,14 +798,14 @@ pub fn hint_lines(
             ),
             Found::Missing { rel, .. } => format!(
                 "`{rel}` is not in this unit's source view; if it is in the repository, {}",
-                adds(&opt, view, rel, test_units)
+                adds(&opt, view, rel, reader)
             ),
             Found::Link {
                 rel,
                 target,
                 outside,
                 ..
-            } => link_hint(&opt, view, rel, target, *outside, test_units),
+            } => link_hint(&opt, view, rel, target, *outside, reader),
         })
         .collect();
     if found.len() > MAX_HINTS {
@@ -806,12 +824,13 @@ pub fn hints(
     view: Option<&SourceView>,
     remap: &[(String, String)],
     cwd: &Path,
+    reader: Reader,
 ) -> Vec<String> {
     let Some(view) = view else {
         return Vec::new();
     };
     let found = find(text, view, remap, cwd, &probe);
-    hint_lines(package, view, &found, true)
+    hint_lines(package, view, &found, reader)
 }
 
 /// What `breakbulk-hints` gets from a test run: its package,
@@ -911,8 +930,8 @@ fn unnamed_hint(opt: &str, line: &str, held: &[String]) -> String {
         "the run failed without naming a path (`{line}`); of the repository, this run's view \
          holds only {}. A read of any other path fails so, such as another crate's fixtures \
          through `../` or `CARGO_MANIFEST_DIR`; if the test reads one, add it (relative to the \
-         package directory) to `{opt}.test.sourceScope`, or to the runs' view only with a \
-         `{opt}.sources` entry (\"Data that only test runs read\" in how-to/filter-source.md)",
+         package directory) to `{opt}.test.runSources` for the package's test runs only, or to \
+         `{opt}.test.sourceScope` when its test compiles read it too",
         list.join(", ")
     )
 }
@@ -926,7 +945,7 @@ pub fn test_run_hints(
     cwd: &Path,
     list: &dyn Fn(&Path) -> Vec<String>,
 ) -> Vec<String> {
-    let found = hints(package, text, view, &[], cwd);
+    let found = hints(package, text, view, &[], cwd, Reader::TestRun);
     if !found.is_empty() {
         return found;
     }
@@ -1064,7 +1083,7 @@ mod tests {
             }
         };
         let f = find(text, view, remap, Path::new(cwd), &probe);
-        let h = hint_lines("path+file:///p/crates/x#0.1.0", view, &f, true);
+        let h = hint_lines("path+file:///p/crates/x#0.1.0", view, &f, Reader::Compile);
         (f, h)
     }
 
@@ -1288,8 +1307,31 @@ mod tests {
             ]
         );
         assert_eq!(
-            adds("packages.x", &v, "crates/x/a", true),
+            adds("packages.x", &v, "crates/x/a", Reader::Compile),
             "add `\"a\"` to `packages.x.predictSources.keep`"
+        );
+    }
+
+    /// A path no step left out: a build script's run is offered
+    /// `extraSources` only, a compile `test.sourceScope` too, and a test
+    /// run `test.runSources` before `test.sourceScope`.
+    #[test]
+    fn adds_by_reader() {
+        let v = view(VIEW, "crates/x");
+        let adds = |r| adds("packages.x", &v, "crates/fixtures", r);
+        assert_eq!(
+            adds(Reader::BuildScriptRun),
+            "add `\"../fixtures\"` to `packages.x.extraSources`"
+        );
+        assert_eq!(
+            adds(Reader::Compile),
+            "add `\"../fixtures\"` to `packages.x.extraSources`, or to \
+             `packages.x.test.sourceScope` for the package's test units only"
+        );
+        assert_eq!(
+            adds(Reader::TestRun),
+            "add `\"../fixtures\"` to `packages.x.test.runSources` for the package's test runs \
+             only, or to `packages.x.test.sourceScope` when its test compiles read it too"
         );
     }
 

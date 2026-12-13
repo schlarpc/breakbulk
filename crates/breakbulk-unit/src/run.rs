@@ -269,7 +269,7 @@ pub fn path_hints(
                         let rel = m.path.strip_prefix(&v.root).unwrap_or(&m.path);
                         let rel = rel.display().to_string();
                         // A build script is no test unit.
-                        let adds = view_hints::adds(&opt, v, &rel, false);
+                        let adds = view_hints::adds(&opt, v, &rel, view_hints::Reader::BuildScriptRun);
                         match view_hints::step_of(v, &rel) {
                             // A run's own view is predicted only when its run is.
                             Some(view_hints::PREDICT) => format!(
@@ -433,7 +433,12 @@ fn diagnostics(f: &Finished<'_>, parsed: Option<&BuildOutput>) -> String {
                 .into_iter()
                 .filter(|found| !declared.iter().any(|d| d == found.path()))
                 .collect();
-        hints.extend(view_hints::hint_lines(&f.run.package, view, &found, false));
+        hints.extend(view_hints::hint_lines(
+            &f.run.package,
+            view,
+            &found,
+            view_hints::Reader::BuildScriptRun,
+        ));
     }
     hints.extend(crate::repository_paths::hints(
         &f.run.package,

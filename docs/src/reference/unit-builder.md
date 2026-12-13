@@ -389,11 +389,14 @@ repository root, when it is
   [`extraSources`](options/packages.md#packagesnameextrasources), or
   [`test.sourceScope`](options/packages.md#packagesnametestsourcescope)
   for the package's test units only (not for a build-script run, which
-  is none). A path in the package directory that no step left out is
-  missing from the repository too.
+  is none). For a test run, the hint names
+  [`test.runSources`](options/packages.md#packagesnametestrunsources)
+  first, for the package's test runs only, then `test.sourceScope`. A
+  path in the package directory that no step left out is missing from
+  the repository too.
 
-A hint that names `extraSources`, `test.sourceScope` or
-`predictSources.keep` gives the string the option takes, relative to the
+A hint that names `extraSources`, `test.sourceScope`, `test.runSources`
+or `predictSources.keep` gives the string the option takes, relative to the
 package directory (`"../../notemap.json"`).
 
 A path that is a symbolic link of the view, or is under one, whose
@@ -423,7 +426,7 @@ directory`, `os error 2`, `kind: NotFound`) or that a `None` was
 unwrapped gets one that quotes that line, lists what its view holds of
 the repository (in each directory from the root to the package
 directory, every entry but the next one on the way, and the package
-directory), and names `test.sourceScope` and a run-only `sources` entry
+directory), and names `test.runSources` and `test.sourceScope`
 ([Data that only test runs read](../how-to/filter-source.md#data-that-only-test-runs-read)).
 At most 10 paths are named; the rest are counted. Test runs get their
 hints from `breakbulk-hints`, a separate small binary run after a failed

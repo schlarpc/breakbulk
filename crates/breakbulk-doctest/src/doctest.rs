@@ -248,7 +248,14 @@ pub fn doctest(d: &RenderedDoctest, outer: &Outer) -> Result<(), Error> {
             describe_status(&status)
         );
         let text = String::from_utf8_lossy(&std::fs::read(&log).unwrap_or_default()).into_owned();
-        for h in view_hints::hints(&c.package, &text, c.hints.view.as_ref(), &c.remap, &inv.cwd) {
+        for h in view_hints::hints(
+            &c.package,
+            &text,
+            c.hints.view.as_ref(),
+            &c.remap,
+            &inv.cwd,
+            view_hints::Reader::Compile,
+        ) {
             msg.push_str("\nhint: ");
             msg.push_str(&h);
         }

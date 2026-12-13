@@ -269,15 +269,18 @@ the crate.
 ### Data that only test runs read
 
 Some tests read files while they run, not when they compile. Add such
-files for test runs only. An edit to them then re-runs the tests and
-rebuilds no test binary:
+files for test runs only, with
+[`test.runSources`](../reference/options/packages.md#packagesnametestrunsources).
+An edit to them then re-runs the tests and rebuilds no test binary:
 
 ```nix
-packages.ruff.sources.fixtures = { default, unit, root, ... }:
-  if unit == "test-run"
-  then lib.fileset.union default (root + "/crates/ruff_linter/resources/test/fixtures")
-  else default;
+packages.ruff.test.runSources = [ "../ruff_linter/resources/test/fixtures" ];
 ```
+
+`test.sourceScope` adds the same paths for the test compiles too, so an
+edit to them recompiles the test binaries. A path inside the package
+given to `test.runSources` leaves the views of every other unit, test
+compiles included.
 
 The test must find the files at run time: relative to its working
 directory, which is the package directory, or through the
@@ -342,5 +345,6 @@ with the string to add, relative to the package directory.
 A test run that fails reading a file without naming it (`Os { code: 2,
 kind: NotFound, … }`) gets a hint that lists what its view holds of the
 repository. A read of anything else fails so; add what the test reads
-with `test.sourceScope`, or for the runs only as in
-[Data that only test runs read](#data-that-only-test-runs-read).
+with `test.runSources`
+([Data that only test runs read](#data-that-only-test-runs-read)), or
+with `test.sourceScope` when the test compile reads it too.

@@ -593,6 +593,7 @@ pub fn compile(c: &RenderedCompile, outer: &Outer) -> Result<(), Error> {
                 c.hints.view.as_ref(),
                 &c.remap,
                 Path::new(&c.cwd),
+                view_hints::Reader::Compile,
             )
         };
         hints.extend(repository_paths::hints(

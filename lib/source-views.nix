@@ -48,6 +48,7 @@ let
     "sourceScope"
     "extraSources"
     "runFiles"
+    "runSources"
   ];
 in
 rec {
@@ -104,7 +105,8 @@ rec {
           null;
       checks =
         map (check "extraSources") (settings.extraSources or [ ])
-        ++ map (check "test.sourceScope") ((settings.test or { }).sourceScope or [ ]);
+        ++ map (check "test.sourceScope") ((settings.test or { }).sourceScope or [ ])
+        ++ map (check "test.runSources") ((settings.test or { }).runSources or [ ]);
     in
     builtins.deepSeq checks settings;
 
@@ -419,6 +421,36 @@ rec {
           removed = inside;
         };
 
+    # `paths` for test runs only: added to their views, and the ones
+    # inside the package taken out of every other view, test compiles'
+    # too. After `runFiles`, which replaces the run view.
+    runScope =
+      paths:
+      {
+        default,
+        unit,
+        root,
+        packageDir,
+        ...
+      }:
+      let
+        inside = scopeInside {
+          inherit root;
+          pkgDir = packageDir;
+          sourceScope = paths;
+        };
+      in
+      if unit == "test-run" then
+        {
+          files = fs.unions ([ default ] ++ map (pathOf root packageDir "test.runSources") paths);
+          removed = [ ];
+        }
+      else
+        {
+          files = fs.difference default (fs.unions (map (manifest.at root) inside));
+          removed = inside;
+        };
+
     # The package's `tests/` directory out of the views of its non-test
     # units.
     testsDir =
@@ -564,6 +596,7 @@ rec {
         sourceScope = steps.testScope (test.sourceScope or [ ]);
         inherit (steps) testsDir targetRoots namedPaths;
         runFiles = steps.runFiles (test.runFiles or null);
+        runSources = steps.runScope (test.runSources or [ ]);
       };
     in
     lib.listToAttrs (
