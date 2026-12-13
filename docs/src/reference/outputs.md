@@ -136,8 +136,10 @@ quote a key with a `/`: `testRuns.app."lib/app"`.
 
 - `checks`: `repo.checks`, groups included;
 - `packages`: each workspace's `packages`, by package name, or
-  `<ws>-<pkg>` when two workspaces have a package of that name, and each
-  workspace's `docs` as `<ws>-docs`;
+  `<ws>-<pkg>` when two workspaces have a package of that name, and, for
+  each workspace's default target and variant, its `docs` as `<ws>-docs`
+  and its [`explainPredictions`](#explainpredictions) as
+  `<ws>-explain-predictions`;
 - `apps`: `repo.apps`;
 - `devShells`: each workspace's dev shell by name, and `default` when
   there is one workspace.
@@ -373,15 +375,18 @@ plan's units, `test-src:…` for the test plan's), with one of:
   file it is in. The unit then reads the view it would have narrowed, so
   an edit anywhere in that view rebuilds it.
 
-To build it, add it to your flake's outputs:
+The flake's `packages` (`repo.flake.packages`, which the flake-parts
+module exposes) have the default target and variant's report as
+`<ws>-explain-predictions`. For another target or variant, add it to
+your flake's outputs:
 
 ```nix
-packages.${system}.explain-predictions =
-  repo.workspaces.default.target.x86_64-unknown-linux-gnu.variants.default.explainPredictions;
+packages.${system}.explain-predictions-release =
+  repo.workspaces.default.target.x86_64-unknown-linux-gnu.variants.release.explainPredictions;
 ```
 
 ```console
-$ nix build .#explain-predictions
+$ nix build .#default-explain-predictions
 $ cat result
 src:crates/web#lib/web: predicted, 3 paths
   crates/web/src/lib.rs

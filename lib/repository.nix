@@ -1969,17 +1969,25 @@ let
       products = lib.listToAttrs (
         map (x: lib.nameValuePair (pkgName x) workspaces.${x.ws}.packages.${x.p}) allPkgs
       );
+      # The default target's default variant's docs and prediction report,
+      # per workspace.
       docs = lib.listToAttrs (
         lib.concatMap (
           ws:
           let
             c = cfg.workspaces.${ws};
+            v = workspaces.${ws}.target.${c.defaultTarget}.variants.${c.defaultVariant};
           in
           # Not `docs != null`: that evaluates the docs derivation, which
           # in IFD mode plans `cargo doc` to list `packages`.
-          lib.optional (
-            c.defaultTarget != null && workspaces.${ws}.target.${c.defaultTarget}.variants ? ${c.defaultVariant}
-          ) (lib.nameValuePair "${ws}-docs" workspaces.${ws}.docs)
+          lib.optionals
+            (
+              c.defaultTarget != null && workspaces.${ws}.target.${c.defaultTarget}.variants ? ${c.defaultVariant}
+            )
+            [
+              (lib.nameValuePair "${ws}-docs" workspaces.${ws}.docs)
+              (lib.nameValuePair "${ws}-explain-predictions" v.explainPredictions)
+            ]
         ) wsNames
       );
       clash = lib.attrNames (builtins.intersectAttrs products docs);
@@ -1988,7 +1996,7 @@ let
       checks = result.checks;
       packages =
         if clash != [ ] then
-          throw "breakbulk: repo.flake.packages names both a product and a workspace's docs ${lib.concatStringsSep ", " clash}; rename the package"
+          throw "breakbulk: repo.flake.packages names both a product and a workspace's docs or prediction report ${lib.concatStringsSep ", " clash}; rename the package"
         else
           products // docs;
       apps = result.apps;
