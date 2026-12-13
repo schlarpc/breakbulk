@@ -139,6 +139,21 @@ let
         Lists concatenate (${runLevels}).
       '';
     };
+    appArgs = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      example = [
+        "--include-ignored"
+        "--nocapture"
+      ];
+      description = ''
+        Arguments the test app (`repo.apps`) passes to the binary before
+        those on its command line (`nix run .#<app> -- <args>`): for tests
+        that run only outside the sandbox, such as `#[ignore]`d tests that
+        need a device. Test runs do not pass them; they take `args`, which
+        the app does not pass. Lists concatenate (${runLevels}).
+      '';
+    };
     env = bt.mkTestEnv ''
       Environment for runs (test runs, doctests and bench runs) and test
       apps. It comes after the environment Cargo gives the binary
@@ -328,6 +343,7 @@ let
   # What a doctest run cannot honour: rustdoc runs each example itself,
   # and its one hook, `--test-runtool`, starts the platform's runner.
   doctestRefused = [
+    "appArgs"
     "wrapper"
     "runner"
     "preRun"

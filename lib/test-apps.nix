@@ -43,8 +43,9 @@
 # them see the working tree; values compiled in with `env!` still name the
 # store.
 #
-# Unlike the test run, it passes only its own command-line arguments: no
-# `args` skip list (the point is to run what the sandbox skips); and it
+# Unlike the test run, it passes its run settings' `appArgs` and its own
+# command-line arguments, not the `args` skip list (the point is to run
+# what the sandbox skips); and it
 # runs no `preRun` entries, so it keeps the user's `HOME` and has no
 # `RUST_TEST_THREADS`, as `cargo test`.
 { lib, testRunsLib }:
@@ -111,7 +112,7 @@ in
                   inherit pkgs wrapper;
                   inherit (p) runner;
                 }
-              } "''${files[0]}" "$@"'';
+              } "''${files[0]}" ${lib.escapeShellArgs cfg.appArgs} "$@"'';
             }}
           '';
         in

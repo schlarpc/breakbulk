@@ -589,10 +589,18 @@ let
   # out, and the env binary against a checkout of the fixture.
   # A function of the run in `test.env` gets the checkout's workspace
   # directory (the fixture is its own workspace, at the checkout's root).
+  # The network binary's `appArgs` skip its network test, so its app
+  # passes without arguments.
   ctlCheckout = mk "test-control" {
     packages.ctl.test = ctlTest // {
       env = ctlTest.env // {
         CTL_ROOT = run: "${run.workspaceRoot}/root";
+      };
+      binaries.net = ctlTest.binaries.net // {
+        appArgs = [
+          "--skip"
+          "needs_network"
+        ];
       };
     };
     checkout = "/build/checkout/";
@@ -608,11 +616,15 @@ let
       {
         net = nixRunProgram ctl.testApps.ctl.net;
         envApp = nixRunProgram ctlCheckout.testApps.ctl.env;
+        netAppArgs = nixRunProgram ctlCheckout.testApps.ctl.net;
       }
       ''
         $net --skip needs_network | tee net.log
         grep -q 'test offline_ok ... ok' net.log
         cp -r --no-preserve=mode ${fixtures + "/test-control"} /build/checkout
+        $netAppArgs | tee net-app-args.log
+        grep -q 'test offline_ok ... ok' net-app-args.log
+        ! grep -q needs_network net-app-args.log
         export CTL_EXPECT_NIX=1 NIX_BUILD_CORES=$NIX_BUILD_CORES RUST_TEST_THREADS=$NIX_BUILD_CORES
         $envApp --show-output | tee env.log
         grep -q 'CARGO_MANIFEST_DIR=/build/checkout$' env.log

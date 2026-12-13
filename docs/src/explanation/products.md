@@ -462,6 +462,15 @@ flake (the flake-parts module adds it), `nix flake show` lists them, and:
 nix run .#default/x86_64-unknown-linux-gnu/app/test/e2e -- --nocapture
 ```
 
+Arguments the app should always pass go in
+[`test.binaries.<binary>.appArgs`](../reference/options/packages.md#packagesnametestbinariesnameappargs),
+before those after `--`. Tests that only run on a machine with a device
+can then stay `#[ignore]`d, so a plain `cargo test` passes without it:
+
+```nix
+packages.gpu.test.binaries.plumbing.appArgs = [ "--include-ignored" "--nocapture" ];
+```
+
 `nix run` splits an attribute path at `.` only, so `/` needs no quoting.
 A name with a `.` in it (from a workspace named `api.v2`, say) is
 quoted: `nix run '.#"api.v2/…/test/e2e"'`.

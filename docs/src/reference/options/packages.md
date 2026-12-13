@@ -84,6 +84,16 @@ boolean
 *Default:*
 ` test.enable `’s
 
+## `packages.<name>.bench.appArgs`
+
+[` test.appArgs `](\#packagesnametestappargs) for the package’s bench runs\.
+
+*Type:*
+list of string
+
+*Default:*
+` test.appArgs `’s
+
 ## `packages.<name>.bench.args`
 
 [` test.args `](\#packagesnametestargs) for the package’s bench runs\.
@@ -1248,6 +1258,35 @@ true
 *Declared by:*
  - [lib/modules/package-settings\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/package-settings.nix)
 
+## `packages.<name>.test.appArgs`
+
+Arguments the test app (` repo.apps `) passes to the binary before
+those on its command line (` nix run .#<app> -- <args> `): for tests
+that run only outside the sandbox, such as ` #[ignore] `d tests that
+need a device\. Test runs do not pass them; they take ` args `, which
+the app does not pass\. Lists concatenate ([run settings](\.\./\.\./explanation/configuration\.md\#run-settings))\.
+
+*Type:*
+list of string
+
+*Default:*
+
+```nix
+[ ]
+```
+
+*Example:*
+
+```nix
+[
+  "--include-ignored"
+  "--nocapture"
+]
+```
+
+*Declared by:*
+ - [lib/modules/package-settings\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/package-settings.nix)
+
 ## `packages.<name>.test.args`
 
 Arguments for the test binary, which the test runner passes on
@@ -1337,6 +1376,16 @@ boolean
 
 *Default:*
 ` test.enable `’s
+
+## `packages.<name>.test.binaries.<name>.appArgs`
+
+[` test.appArgs `](\#packagesnametestappargs) for this binary’s runs\.
+
+*Type:*
+list of string
+
+*Default:*
+` test.appArgs `’s
 
 ## `packages.<name>.test.binaries.<name>.args`
 
