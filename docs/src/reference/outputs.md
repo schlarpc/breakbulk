@@ -21,7 +21,9 @@ repo = breakbulk.lib.mkRepository {
   both modes ([`nixFeatures`](#nixfeatures)): without
   `allow-import-from-derivation`, evaluation fails with an error that
   names `root`. A store path that does not exist is an error from
-  `mkRepository`.
+  `mkRepository`. A flake's `self` holds its git submodules only with
+  `inputs.self.submodules = true`
+  ([Submodules](../how-to/port-large-workspace.md#submodules)).
 - `modules`: breakbulk configuration, as NixOS-style modules (see
   [Module options](options.md)). Without any, a root that has a
   `Cargo.toml` is one workspace, `default`, at `"."`; declaring any

@@ -84,6 +84,32 @@ Cargo command per variant, one `units.json` and one prediction, and
 every product is the same derivation as from a plan of its own
 ([Shared plans](../explanation/internals/planner.md#shared-plans)).
 
+## A root package
+
+crane builds from a source you filter once, for the whole build.
+breakbulk gives each package a view of its own directory. When the root
+`Cargo.toml` is also a package (`[package]` next to `[workspace]`), that
+directory is the repository: its view is everything but the other
+members' directories, `flake.nix`, the `nix/` directory and the READMEs
+included. The first edit to your Nix files then rebuilds the root
+package, runs its tests again, and rebuilds everything that depends on
+it. Narrow its view before you start, to the files its build reads:
+
+```nix
+packages.mytool.sources.only = { default, root, ... }:
+  lib.fileset.intersection default (lib.fileset.unions [
+    (root + "/Cargo.toml")
+    (root + "/build.rs")
+    (root + "/src")
+    (root + "/tests")
+  ]);
+```
+
+[Keep only what the root package builds
+from](filter-source.md#keep-only-what-the-root-package-builds-from)
+explains the function. For more steps that a large workspace needs, see
+[Port a large workspace](port-large-workspace.md).
+
 ## A repository with several workspaces
 
 A crane flake often calls `crane.mkLib` once per toolchain and builds
@@ -235,8 +261,7 @@ build machine's triple. Other targets are under
 - **A workspace whose root `Cargo.toml` is also a package works.** That
   package's source view is the root directory without the other members'
   directories, so an edit to `flake.nix` or a README rebuilds it. Narrow
-  it as in [Keep only what the root package builds
-  from](filter-source.md#keep-only-what-the-root-package-builds-from).
+  it first ([A root package](#a-root-package)).
 - **A build script that runs Cargo** sees only its package's directory,
   with no network and no vendored dependencies. crane runs it in the
   whole source with the vendored dependencies. See [A build script runs

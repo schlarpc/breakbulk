@@ -9,6 +9,7 @@
 # How-to guides
 
 - [Port a crane flake](how-to/port-from-crane.md)
+- [Port a large workspace](how-to/port-large-workspace.md)
 - [Add a native library](how-to/native-library.md)
 - [Fetch from a mirror or a private registry](how-to/registries.md)
 - [Use git dependencies](how-to/git-dependencies.md)

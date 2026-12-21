@@ -125,10 +125,100 @@ keep or share.
 To enter the shell automatically when you `cd` into the project, [set up
 direnv](../how-to/direnv.md).
 
+## 6. Lint, format and build for another target
+
+Settings go in modules, passed to `mkRepository`. This step adds a
+clippy check, a format check, and a static build for
+`x86_64-unknown-linux-musl`. nixpkgs' `rustc` has the standard library
+for your own machine only, so the flake takes a toolchain from
+[rust-overlay](https://github.com/oxalica/rust-overlay) that also has
+musl's. Its `default` profile includes clippy and rustfmt. Replace
+`flake.nix` with:
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    breakbulk.url = "github:schlarpc/breakbulk";
+    rust-overlay.url = "github:oxalica/rust-overlay";
+    rust-overlay.inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  outputs = { self, nixpkgs, breakbulk, rust-overlay }:
+    let
+      system = "x86_64-linux";
+      pkgs = import nixpkgs {
+        inherit system;
+        overlays = [ rust-overlay.overlays.default ];
+      };
+      rust = pkgs.rust-bin.stable.latest.default.override {
+        targets = [ "x86_64-unknown-linux-musl" ];
+      };
+      repo = breakbulk.lib.mkRepository {
+        inherit pkgs;
+        root = self;
+        modules = [{
+          workspaces.default = {
+            toolchain = { rustc = rust; cargo = rust; };
+            targets = {
+              x86_64-unknown-linux-gnu = { };
+              x86_64-unknown-linux-musl = { };
+            };
+            fmt.enable = true;
+            imports = [
+              (breakbulk.lib.variants.clippy { args = [ "-D" "warnings" ]; })
+            ];
+          };
+          targets.x86_64-unknown-linux-musl.preset = breakbulk.lib.presets.linuxStatic;
+        }];
+      };
+    in
+    {
+      packages.${system} = {
+        default = repo.workspaces.default.packages.app;
+        static = repo.workspaces.default.target.x86_64-unknown-linux-musl.packages.app;
+      };
+      checks.${system} = repo.checks;
+      apps.${system} = repo.apps;
+      devShells.${system}.default = repo.workspaces.default.devShell;
+    };
+}
+```
+
+- `targets` lists every triple the workspace is built for. Listing
+  musl replaces the default list, so your own machine's triple is
+  listed too. It stays the default target: `packages.app` is still its
+  build.
+- `linuxStatic` links musl statically. A
+  [preset](../reference/presets.md) per triple chooses the linker and
+  the C toolchain.
+- `fmt.enable` adds the check `default/fmt`, which runs `cargo fmt
+  --check`.
+- The clippy variant lints the workspace's packages, in the check
+  `default/<triple>/variant-clippy/check` of each target.
+
+Build the static program and the checks:
+
+```sh
+nix build .#static
+file result/bin/app
+nix flake check --keep-going
+```
+
+`file` reports a `static-pie linked` executable. The checks now include
+both targets' test runs, the format check and the clippy checks.
+
+[Port a crane flake](../how-to/port-from-crane.md#cranes-functions)
+maps crane's checks to breakbulk's, and [Build for another
+target](../how-to/targets.md) covers other triples, including Windows
+with [MSVC](../how-to/targets.md#windows-msvc).
+
 ## Next steps
 
 - To move an existing project from crane, with several workspaces or
   toolchains, see [Port a crane flake](../how-to/port-from-crane.md).
+- To port a workspace of hundreds of crates, follow [Port a large
+  workspace](../how-to/port-large-workspace.md).
 - Every setting is a module option. See the
   [module options](../reference/options.md).
 - To build for another target, choose a [preset](../reference/presets.md).
