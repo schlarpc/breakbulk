@@ -63,6 +63,24 @@ fn bin_exe_is_in_the_target_directory() {
     assert_eq!(String::from_utf8(out.stdout).unwrap(), "the repository root\n");
 }
 
+/// What the wrapper's `extraFiles` put in the layout, as deno's
+/// `test_util` expects its helpers: a program in `target/debug`, a real
+/// file that finds the repository from its own path; a file in a
+/// directory of the source view, whose other entries stay; a directory.
+#[test]
+fn extra_files_are_in_the_layout() {
+    let root = locate::root_path();
+    let tool = root.join("target/debug/extra-tool");
+    assert!(!tool.symlink_metadata().unwrap().file_type().is_symlink());
+    let out = std::process::Command::new(&tool).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "the repository root\n");
+    let read = |p: &str| std::fs::read_to_string(root.join(p)).unwrap();
+    assert_eq!(read("crates/locate/extra/note.txt"), "an extra file\n");
+    assert!(root.join("crates/locate/Cargo.toml").is_file());
+    assert_eq!(read("third_party/prebuilt/note.txt"), "an extra directory\n");
+}
+
 #[test]
 fn target_tmpdir_is_writable() {
     let d = env!("CARGO_TARGET_TMPDIR");

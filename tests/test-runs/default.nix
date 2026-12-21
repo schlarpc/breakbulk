@@ -106,6 +106,10 @@
 #                           and at run time alike, is a real file in
 #                           target/debug beside the test's deps, whose
 #                           parent's parent is a writable target directory;
+#                           the wrapper's extraFiles are in the layout (a
+#                           product's bin copied into target/debug, a file
+#                           inside the view's crates/locate, a directory),
+#                           and keys outside it are evaluation errors;
 #                           under nextest too; under a runner, the runner
 #                           starts the moved binary; with the wrapper on
 #                           one binary only (`test.binaries.<key>`), the
@@ -1151,7 +1155,30 @@ let
 
   # The test-wrapper fixture finds the repository from current_exe(), which
   # holds only under wrappers.cargoTargetLayout.
-  layout = breakbulk.wrappers.cargoTargetLayout { profile = "debug"; };
+  # Its `extraFiles` test: the product's bin as a helper program, a
+  # file inside the source view's `crates/locate`, a directory, the last
+  # from the package set the wrapper is called with.
+  layout = breakbulk.wrappers.cargoTargetLayout {
+    profile = "debug";
+    extraFiles = p: {
+      "target/debug/extra-tool" = "${testWrapperRepo.workspaces.main.packages.locate}/bin/locate-tool";
+      "crates/locate/extra/note.txt" = pkgs.writeText "note.txt" "an extra file\n";
+      "third_party/prebuilt" = p.writeTextDir "note.txt" "an extra directory\n";
+    };
+  };
+  # extraFiles keys that are not below the layout's root.
+  badExtraFiles =
+    map
+      (
+        k:
+        builtins.tryEval ((breakbulk.wrappers.cargoTargetLayout { extraFiles.${k} = "/x"; } pkgs).drvPath)
+      )
+      [
+        "/abs"
+        "a/../b"
+        "a//b"
+        "./a"
+      ];
   testWrapperRepo = breakbulk.mkRepository {
     inherit pkgs tools;
     root = fixtures + "/test-wrapper";
@@ -1201,6 +1228,9 @@ let
       # test, without it, cannot find the repository.
       perBinary = wrapperWs { binaries."lib/locate".wrapper = layout; };
     in
+    assert lib.assertMsg (lib.all (
+      r: !r.success
+    ) badExtraFiles) "test-wrapper: an extraFiles key outside the layout was accepted";
     pkgs.runCommand "test-runs-test-wrapper"
       {
         lib_ = t.variants.default.testRuns.locate."lib/locate";
@@ -1214,7 +1244,7 @@ let
       }
       ''
         grep -q 'test tests::finds_the_repository ... ok' $lib_/log
-        for t in finds_the_repository_from_current_exe runs_in_the_package_directory bin_exe_is_in_the_target_directory target_tmpdir_is_writable; do
+        for t in finds_the_repository_from_current_exe runs_in_the_package_directory bin_exe_is_in_the_target_directory extra_files_are_in_the_layout target_tmpdir_is_writable; do
           grep -q "test $t ... ok" $it/log
           grep -q "PASS .* locate::locate $t" $nxIt/log
         done
@@ -1226,7 +1256,7 @@ let
         grep -q 'test finds_the_repository_from_current_exe ... FAILED' $perBinaryIt/testBuildFailure.log
         grep -q 'test target_tmpdir_is_writable ... ok' $perBinaryIt/testBuildFailure.log
         $app | tee app.log
-        grep -q 'test result: ok. 4 passed' app.log
+        grep -q 'test result: ok. 5 passed' app.log
         if [ -n "$(find /build -maxdepth 1 -name 'breakbulk-r*.*')" ]; then
           echo "the test app left a directory behind" >&2
           exit 1

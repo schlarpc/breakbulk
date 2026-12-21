@@ -519,6 +519,11 @@ workspaces.main.memberDefaults.test.wrapper =
   breakbulk.lib.wrappers.cargoTargetLayout { profile = "debug"; };
 ```
 
+Its `extraFiles` puts more files in that directory: other packages'
+programs in `target/debug/`, a prebuilt tool, a submodule's files. A
+test suite that expects them where a checkout and `cargo build` leave
+them then needs no wrapper of its own.
+
 **Doctests** get one derivation per library, which runs `rustdoc --test`.
 rustdoc compiles and runs the examples in one process, so doctests have
 no cutoff: they re-run whenever the library or anything below it changes.

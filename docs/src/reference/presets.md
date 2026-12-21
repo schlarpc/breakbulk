@@ -286,7 +286,7 @@ packages.app.test.runner = facts: ''
 returns a function of a package set, which breakbulk calls with the
 package set of the machine that runs the test.
 
-**`cargoTargetLayout { profile ? "debug"; }`** starts the test binary
+**`cargoTargetLayout { profile ? "debug"; extraFiles ? { }; }`** starts the test binary
 from where Cargo puts it, for tests that find the repository by walking
 up from `std::env::current_exe()` to `target`. In a fresh directory in
 `$TMPDIR`, it links each entry of the run's source view
@@ -315,6 +315,38 @@ the bytes of a signed binary stops it from running.
 ```nix
 workspaces.main.memberDefaults.test.wrapper =
   breakbulk.lib.wrappers.cargoTargetLayout { profile = "debug"; };
+```
+
+`extraFiles` puts more files in the directory, for tests that expect
+other programs and files where a checkout and a `cargo build` leave
+them. Each name is a path below the directory's root; each value is a
+file or a directory: a path, a derivation, or a store path's string.
+`extraFiles` can also be a function of the package set of the machine
+that runs the test.
+
+- A file is copied (or hard-linked), as the test binary is, so a
+  program that calls `current_exe()` sees the path in the layout.
+- A directory is a symbolic link.
+- When the path goes through a directory of the source view, that
+  directory becomes a real directory of symbolic links to its entries,
+  so the new file sits beside the files that were there.
+- A path the layout already has as a real file (the test binary, a
+  bin, another entry's file) is an error when the test starts. A path
+  that is not below the root (absolute, or with `.`, `..` or an empty
+  component) is an evaluation error.
+- The files are placed last, after the bins.
+
+```nix
+# deno's test_util: helper programs in target/debug, a prebuilt tool and
+# a submodule's files in place.
+packages.cli_tests.test.wrapper = breakbulk.lib.wrappers.cargoTargetLayout {
+  extraFiles = p: {
+    "target/debug/deno" = "${repo.workspaces.main.packages.deno}/bin/deno";
+    "target/debug/test_server" = "${repo.workspaces.main.packages.test_server}/bin/test_server";
+    "third_party/prebuilt/linux64/esbuild" = lib.getExe p.esbuild;
+    "tests/node_compat/runner/suite" = inputs.node-test-suite;
+  };
+};
 ```
 
 ## Variant presets

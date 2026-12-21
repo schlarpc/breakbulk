@@ -31,18 +31,50 @@
   # into the code. The rewrite is skipped, with a warning, when the new
   # path is the longer, and on Darwin, where editing a signed binary's
   # bytes makes the kernel refuse to run it.
+  #
+  # `extraFiles` (an attribute set, or a function of the package set to
+  # one) puts more files in the layout, last: a path below its root to a
+  # file or directory (a path, a derivation, a store path's string). A
+  # file is placed as the bins are, a directory as a symbolic link. A
+  # directory of the source view on the way to one is made a real
+  # directory of symbolic links to its entries, one level at a time, so
+  # the file can go inside it without copying the rest.
   cargoTargetLayout =
     args@{
       profile ? "debug",
+      extraFiles ? { },
       ...
     }:
     let
-      bad = lib.attrNames (removeAttrs args [ "profile" ]);
+      bad = lib.attrNames (
+        removeAttrs args [
+          "profile"
+          "extraFiles"
+        ]
+      );
+      where = "breakbulk.lib.wrappers.cargoTargetLayout";
+      checkKey =
+        p:
+        let
+          parts = lib.splitString "/" p;
+        in
+        if lib.hasPrefix "/" p || lib.any (c: c == "" || c == "." || c == "..") parts then
+          throw "${where}: extraFiles.\"${p}\" is not a path below the layout's root (relative, without `.`, `..` or empty components)"
+        else
+          p;
     in
     if bad != [ ] then
-      throw "breakbulk.lib.wrappers.cargoTargetLayout: unknown argument ${lib.concatStringsSep ", " bad}; it takes profile"
+      throw "${where}: unknown argument ${lib.concatStringsSep ", " bad}; it takes profile and extraFiles"
     else
       pkgs:
+      let
+        files = if lib.isFunction extraFiles then extraFiles pkgs else extraFiles;
+        placeExtra = lib.concatStrings (
+          lib.mapAttrsToList (
+            p: v: "__bb_extra ${lib.escapeShellArg "${v}"} ${lib.escapeShellArg (checkKey p)}\n"
+          ) files
+        );
+      in
       pkgs.writeShellScript "breakbulk-cargo-target-layout" ''
         set -euo pipefail
         bin=$1
@@ -98,6 +130,38 @@
         else
           __bb_place "$bin" "$dest"
         fi
+        # Each directory on the way to $repo/$1, as a real directory.
+        __bb_open() {
+          local d=$repo rest=$1 c src e
+          while [ -n "$rest" ]; do
+            c=''${rest%%/*}
+            if [ "$c" = "$rest" ]; then rest=; else rest=''${rest#*/}; fi
+            d=$d/$c
+            if [ -L "$d" ] && [ -d "$d" ]; then
+              src=$(readlink "$d")
+              rm "$d"
+              mkdir "$d"
+              for e in "$src"/* "$src"/.[!.]* "$src"/..?*; do
+                [ -e "$e" ] || [ -L "$e" ] || continue
+                ln -s "$e" "$d/"
+              done
+            else
+              mkdir -p "$d"
+            fi
+          done
+        }
+        __bb_extra() {
+          local dest=$repo/$2
+          case $2 in */*) __bb_open "''${2%/*}" ;; esac
+          if [ -L "$dest" ]; then
+            rm "$dest"
+          elif [ -e "$dest" ]; then
+            echo "cargoTargetLayout: extraFiles.\"$2\": the layout already has it" >&2
+            exit 1
+          fi
+          if [ -d "$1" ]; then ln -s "$1" "$dest"; else __bb_place "$1" "$dest"; fi
+        }
+        ${placeExtra}
         __bb_run "''${binEnv[@]}" "$BREAKBULK_NEXT" "$dest" "$@"
       '';
 }
