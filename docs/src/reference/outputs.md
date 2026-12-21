@@ -97,6 +97,7 @@ repo = {
       variants.<v> = {
         packages.<pkg>;              # products for this target
         tests.<pkg>.<binary>;        # test binaries, e.g. for VM tests
+        examples.<pkg>.<name>;       # examples as programs: bin/<name>
         testRuns.<pkg>.<binary>;     # derivations that run them; .enabled
         testApps.<pkg>.<binary>;     # the same, for nix run outside the sandbox
         doctests.<pkg>;              # each library's doctests; .enabled
@@ -140,6 +141,18 @@ unit tests as `lib/<crate name>`, a bin's as `bin/<name>`, an example or
 a bench built as a test as `example/<name>`, `bench/<name>`. Keys never
 collide, and a name never changes when another target is added. In Nix,
 quote a key with a `/`: `testRuns.app."lib/app"`.
+
+`examples.<pkg>.<name>` is an example of the package as a program,
+for a VM test or a package that ships it:
+`$out/bin/<name><exe suffix>`, with `meta.mainProgram`, so
+`lib.getExe` and `nix run` find it. `cargo test` builds every example
+to check that it compiles, so these are the test plan's (its profile,
+[`testProfile`](options/workspaces.md#workspacesnamevariantsnametestprofile)),
+and a variant with `tests = false` has none. An example with
+`test = true` is built as a test harness instead, and an example with a
+library crate type (`crate-type = ["rlib"]`) is no program: neither is
+in `examples`. Each example is also under `tests` as
+`example/<name>`, with the same files and no `meta.mainProgram`.
 
 `repo.flake` is the repository in a flake's output shape:
 

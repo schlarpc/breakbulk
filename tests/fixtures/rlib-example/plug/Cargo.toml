@@ -9,3 +9,7 @@ mid = { path = "../mid" }
 [[example]]
 name = "plugin"
 crate-type = ["rlib"]
+
+[[example]]
+name = "tested"
+test = true

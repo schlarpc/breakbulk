@@ -1,6 +1,7 @@
 # An example built as an rlib (`crate-type = ["rlib"]`): it does not link,
 # so its unit takes its dependencies' rmeta, as Cargo gives it, and not
-# their rlibs. plug's other example is a bin and takes every rlib. Chain:
+# their rlibs. plug's other example is a bin and takes every rlib; a third,
+# with `test = true`, is built as a test harness only. Chain:
 # plug -> mid -> leaf.
 [workspace]
 resolver = "2"

@@ -264,7 +264,10 @@ Every test, bench and example binary is an attribute
 (`target.<triple>.variants.<v>.tests.<pkg>.<binary>`, by its
 [key](../reference/outputs.md#the-result): `lib/<crate>`, `bin/<name>`,
 an integration test's name), so VM tests and system tests can
-use it. Each test binary also gets:
+use it. The examples Cargo builds as programs are also under
+`examples.<pkg>.<name>` as `bin/<name>` with `meta.mainProgram`, the
+layout a VM test installs
+([outputs](../reference/outputs.md#the-result)). Each test binary also gets:
 
 - **a test run**, a derivation that runs it under the target runner
   and any declared environment and `PATH` additions (a software GPU

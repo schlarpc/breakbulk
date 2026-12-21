@@ -16,6 +16,9 @@
 #   repo.workspaces.<ws>.target.<triple>.packages.<pkg>
 #   repo.workspaces.<ws>.target.<triple>.tests.<pkg>.<test>
 #   repo.workspaces.<ws>.target.<triple>.variants.<v>.{packages,tests}
+#   repo.workspaces.<ws>.target.<triple>.variants.<v>.examples.<pkg>.<name>
+#                                                         the test plan's examples
+#                                                         as programs, bin/<name>
 #   repo.workspaces.<ws>.plans.<triple>.<v>.{build,test,doc}  the plan derivations
 #   repo.workspaces.<ws>.devShell
 #   repo.workspaces.<ws>.toolchain.{rustc,cargo,clippy,rustfmt}   resolved
@@ -615,6 +618,19 @@ let
       ev.config // { inherit (ev) runs; }
     ) memberEntries.${wsName};
 
+  # Each workspace's packages' targets and roots as predicted from the
+  # manifests (lib/roots.nix `workspaceRoots`), path packages outside the
+  # workspace too: a selection can name one, and its roots are then the
+  # plan's.
+  predictedTargets = lib.mapAttrs (
+    _: ws:
+    let
+      wsDir = wsDirOf ws;
+      members = breakbulkLib.roots.workspaceRoots { inherit root wsDir; };
+    in
+    breakbulkLib.skeleton.outsideRoots { inherit root wsDir; } // members
+  ) cfg.workspaces;
+
   # --- test binary keys --------------------------------------------------------
   #
   # The keys of `test.binaries` (lib/test-runs.nix `binaryKey`), by
@@ -627,16 +643,9 @@ let
   # covers them all, at evaluation, without planning, in both delivery
   # modes.
   testBinaryKeys = lib.mapAttrs (
-    _: ws:
+    wsName: ws:
     let
-      # Path packages outside the workspace too: a selection can name
-      # one, and its test binaries are then the plan's.
-      workspaceRoots =
-        let
-          wsDir = wsDirOf ws;
-          members = breakbulkLib.roots.workspaceRoots { inherit root wsDir; };
-        in
-        breakbulkLib.skeleton.outsideRoots { inherit root wsDir; } // members;
+      workspaceRoots = predictedTargets.${wsName};
       # The test plan's and the bench plan's: `test.binaries` also
       # refines bench runs.
       predicted =
@@ -1496,6 +1505,47 @@ let
       )
     ) (selectPkgs sel (lib.groupBy (r: r.breakbulkRoot.package) (lib.attrValues roots)));
 
+  # The test plan's examples built as programs (`cargo test` builds every
+  # example, in build mode unless it is a test), by package and name, each
+  # as $out/bin/<name><exe suffix> with that `meta.mainProgram`. Not one
+  # whose crate types are a library's (an rlib example), which the
+  # manifest says and the root does not.
+  examplesOf =
+    wsName: triple: inst: sel:
+    let
+      targets = predictedTargets.${wsName};
+      program =
+        b:
+        let
+          t = lib.findFirst (t: t.kind == "example" && t.name == b.target) null (
+            targets.${b.package}.targets or [ ]
+          );
+        in
+        t == null || t.crateTypes == [ "bin" ];
+      suffix = (traitsOf wsName triple).executableSuffix;
+    in
+    lib.mapAttrs
+      (
+        _: rs:
+        lib.listToAttrs (
+          map (
+            r:
+            lib.nameValuePair r.breakbulkRoot.target (
+              lib.addMetaAttrs { mainProgram = r.breakbulkRoot.target + suffix; } (inst.installExecutable r)
+            )
+          ) rs
+        )
+      )
+      (
+        selectPkgs sel (
+          lib.groupBy (r: r.breakbulkRoot.package) (
+            lib.filter (
+              r: r.breakbulkRoot.kind == "example" && !r.breakbulkRoot.test && program r.breakbulkRoot
+            ) (lib.attrValues inst.tests)
+          )
+        )
+      );
+
   workspaceOut =
     wsName: ws:
     let
@@ -1536,6 +1586,8 @@ let
               # and doctest says whether it is in repo.checks (`enabled`,
               # its run settings' `enable`).
               tests = ifTests (byBinaryKey inst inst.tests tSel);
+              # The examples among them, as programs, by name.
+              examples = ifTests (examplesOf wsName triple inst tSel);
               testRuns = ifTests (selectPkgs tSel inst.testRuns);
               testApps = ifTests (selectPkgs tSel inst.testApps);
               doctests = ifTests (selectPkgs tSel inst.doctests);

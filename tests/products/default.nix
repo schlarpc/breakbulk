@@ -60,6 +60,10 @@
 #                    unset, and none without `install`; `lib.getExe` runs
 #                    it; `packages.<name>.meta` adds to `meta` and leaves
 #                    the derivation as it is
+#   examples         over rlib-example: `examples.<pkg>.<name>` holds the
+#                    examples Cargo builds as programs only (not the rlib
+#                    one, not the one with `test = true`, whose test run
+#                    passes), each as bin/<name> with that mainProgram
 #   product-attributes   the `product` a stage and a check get has the
 #                    attributes docs/src/reference/stage-functions.md
 #                    lists for each (evaluation only)
@@ -598,6 +602,10 @@ let
   ];
   manifestDirRepo = manifestDir scrubModules;
   manifestDirReadme = manifestDirAt (edited "manifest-dir" "echo 'More words.' >> words/README.md") scrubModules;
+
+  # --- examples ----------------------------------------------------------------
+
+  examplesRepo = mkRepo (fixtures + "/rlib-example") [ (oneWs "." "dev") ];
 
   # --- product-meta ------------------------------------------------------------
 
@@ -1526,6 +1534,7 @@ in
       manifestDir
       manifestDirRepo
       productMeta
+      examplesRepo
       trimPathsRepo
       variantsRepo
       benchesRepo
@@ -3730,6 +3739,33 @@ in
         test "$($multi)" = second
         test "$($pair)" = two
         echo ${lib.escapeShellArg (builtins.toJSON facts)} > $out
+      '';
+
+  # --- examples ----------------------------------------------------------------
+
+  examples =
+    let
+      v = examplesRepo.workspaces.main.target.${native}.variants.default;
+      names = lib.mapAttrs (_: lib.attrNames) v.examples;
+    in
+    assert lib.assertMsg (
+      names == { plug = [ "runner" ]; }
+    ) "examples: ${builtins.toJSON names}, expected only plug's runner";
+    assert lib.assertMsg (
+      v.examples.plug.runner.meta.mainProgram == "runner"
+    ) "examples: runner's mainProgram is not runner";
+    pkgs.runCommand "examples"
+      {
+        runner = v.examples.plug.runner;
+        exe = lib.getExe v.examples.plug.runner;
+        tested = v.testRuns.plug."example/tested";
+      }
+      ''
+        set -euo pipefail
+        [ "$(ls $runner)" = bin ]
+        [ "$(ls $runner/bin)" = runner ]
+        [ "$($exe)" = "runner 42" ]
+        mkdir -p $out
       '';
 
   product-attributes =
