@@ -101,7 +101,11 @@
 #                           memberDefaults, the unit and integration tests
 #                           pass (the latter also in its private working
 #                           directory for CARGO_TARGET_TMPDIR), and so does
-#                           its test app, which leaves nothing behind;
+#                           its test app, which leaves nothing behind; the
+#                           bin CARGO_BIN_EXE_locate-tool names, in env!
+#                           and at run time alike, is a real file in
+#                           target/debug beside the test's deps, whose
+#                           parent's parent is a writable target directory;
 #                           under nextest too; under a runner, the runner
 #                           starts the moved binary; with the wrapper on
 #                           one binary only (`test.binaries.<key>`), the
@@ -1210,7 +1214,7 @@ let
       }
       ''
         grep -q 'test tests::finds_the_repository ... ok' $lib_/log
-        for t in finds_the_repository_from_current_exe runs_in_the_package_directory target_tmpdir_is_writable; do
+        for t in finds_the_repository_from_current_exe runs_in_the_package_directory bin_exe_is_in_the_target_directory target_tmpdir_is_writable; do
           grep -q "test $t ... ok" $it/log
           grep -q "PASS .* locate::locate $t" $nxIt/log
         done
@@ -1222,7 +1226,7 @@ let
         grep -q 'test finds_the_repository_from_current_exe ... FAILED' $perBinaryIt/testBuildFailure.log
         grep -q 'test target_tmpdir_is_writable ... ok' $perBinaryIt/testBuildFailure.log
         $app | tee app.log
-        grep -q 'test result: ok. 3 passed' app.log
+        grep -q 'test result: ok. 4 passed' app.log
         if [ -n "$(find /build -maxdepth 1 -name 'breakbulk-r*.*')" ]; then
           echo "the test app left a directory behind" >&2
           exit 1

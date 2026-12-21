@@ -479,7 +479,10 @@ quoted: `nix run '.#"api.v2/…/test/e2e"'`.
 path: they walk up from `std::env::current_exe()` to a directory named
 `target` and take its parent as the repository root. Under Cargo the binary is in
 `target/debug/deps/`. Under breakbulk it runs from its own store path, so
-such a helper finds nothing.
+such a helper finds nothing. Others take the target directory from
+`CARGO_BIN_EXE_<bin>`: under Cargo the bin is `target/debug/<bin>`, so
+its parent's parent is the target directory. Under breakbulk the bin is
+in its own store path.
 [`test.wrapper`](../reference/options/packages.md#packagesnametestwrapper)
 (per package, in `memberDefaults`, or per binary under
 `test.binaries.<key>.wrapper`) is a program that starts the test binary,
@@ -500,11 +503,16 @@ use it.
 - The test runner gets the wrapper in its launcher. Under
   `testRunners.nextest`, nextest starts the launcher as Cargo's target
   runner, for the listing as well as for each test.
+- The test's environment is already set, `CARGO_BIN_EXE_<bin>`
+  included, so a wrapper can move the bins as well.
 - Doctests do not use it: rustdoc runs them from its own temporary
   directory.
 
 [`breakbulk.lib.wrappers.cargoTargetLayout`](../reference/presets.md#test-wrappers)
-is the ready-made wrapper for the case above:
+is the ready-made wrapper for both cases above. It puts the test binary
+in `target/<profile>/deps/` and the package's bins in
+`target/<profile>/`, and points `CARGO_BIN_EXE_<bin>` at them, also
+the value an `env!` compiled into the test:
 
 ```nix
 workspaces.main.memberDefaults.test.wrapper =

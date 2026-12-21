@@ -769,7 +769,7 @@ let
       { app = repo.apps."main/${native}/locate/test/locate".program; }
       ''
         $app | tee app.log
-        grep -q 'test result: ok. 3 passed' app.log
+        grep -q 'test result: ok. 4 passed' app.log
         mkdir -p $out
         grep -h '^test .* \.\.\. ' app.log | sort > $out/tests
       '';

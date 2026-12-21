@@ -5,7 +5,9 @@
 # `breakbulk.lib.wrappers.cargoTargetLayout`, and with the marker file at
 # the root in the test view (`test.sourceScope`). The integration test also
 # writes under CARGO_TARGET_TMPDIR, so its run gets a private working
-# directory as well as the wrapper.
+# directory as well as the wrapper. It takes the target directory from
+# `env!("CARGO_BIN_EXE_locate-tool")`, as wasmtime's `tests/wasi.rs`
+# does, and starts that bin, which finds the repository from its own path.
 [workspace]
 members = ["crates/locate"]
 resolver = "2"

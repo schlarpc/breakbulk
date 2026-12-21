@@ -297,6 +297,21 @@ package directory. The directory is removed when the test exits, so the
 wrapper waits for the test instead of replacing its own process; INT and
 TERM sent to the wrapper reach the test.
 
+The bins of the package, which an integration test finds through
+`CARGO_BIN_EXE_<bin>`, go to `target/<profile>/<bin>`, where Cargo
+puts them, as copies too: a bin that looks for the repository from its
+own path finds it. The variable names that copy, so the bin's parent's
+parent is the target directory, writable, as tests such as wasmtime's
+`tests/wasi.rs` expect. A test that reads the path with `env!` has it
+compiled in, so the wrapper also rewrites the copy of the test binary:
+it replaces the store path of the bin with the new path, padded with
+`/` (`…/breakbulk-repo.Xa1b2c////target/debug/<bin>`) to the same
+length, because the length of an `env!` string is compiled into the
+code. The new path is shorter unless `$TMPDIR` is very long; if it is
+longer, the wrapper prints a warning and the compiled-in path stays the
+store path. On macOS it does not rewrite the binary, because changing
+the bytes of a signed binary stops it from running.
+
 ```nix
 workspaces.main.memberDefaults.test.wrapper =
   breakbulk.lib.wrappers.cargoTargetLayout { profile = "debug"; };
