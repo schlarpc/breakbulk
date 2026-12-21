@@ -57,6 +57,10 @@ The rest of the run's environment is as under Cargo:
 
 - `CARGO` and `RUSTC` name the workspace's toolchain. There is no
   `RUSTC_WRAPPER`.
+- `cargo` is not on `PATH`. A script that runs `Command::new("cargo")`
+  instead of reading `CARGO` fails to start it. Add the toolchain's
+  cargo to the run's tools:
+  `packages.outer.forTarget.nativeInputs = _: [ repo.workspaces.default.toolchain.cargo ];`.
 - `CARGO_ENCODED_RUSTFLAGS` holds the target's rustflags, including those
   of its preset. The nested Cargo reads them and passes them to the units
   it builds for the target. Without `--target`, these include the nested
@@ -81,7 +85,29 @@ scripts do.
 - **Nothing in the nested build is shared.** The inner crates and their
   dependencies compile inside the one build-script run, every time it
   runs. They are not shared with the same crates in the plan, with other
-  variants, or with other packages that run the same nested build.
+  variants, or with other packages that run the same nested build. Two
+  plans share the run only when it comes out the same in both, so the
+  build plan (in `release`), the test plan and a clippy variant's plans
+  usually each run it.
+- **The nested target directory goes into the store.** The run's output
+  holds `OUT_DIR`, so a target directory under it is copied into the
+  store with everything Cargo keeps there: `deps/`, `build/`,
+  `.fingerprint/` and `incremental/`, a new copy on each run. For a large
+  nested build that is gigabytes per run. When the script reads only the
+  final artifacts, delete the rest after the run with
+  [`buildScript.outDirRemove`](../reference/options/packages.md#packagesnamebuildscriptoutdirremove).
+  Cargo writes a `CACHEDIR.TAG` file at the top of each target directory,
+  which marks where the rules apply:
+
+  ```nix
+  packages.outer.buildScript.outDirRemove =
+    map (path: { beside = "CACHEDIR.TAG"; inherit path; })
+      [ "debug/build" "debug/deps" "debug/.fingerprint" "debug/incremental" ];
+  ```
+
+  For a build with `--target`, the directories are under
+  `<triple>/debug/`, and for `--release` under `release/`. Keep what the
+  script or the product reads, such as `debug/inner`.
 - **Source paths are not hidden.** The nested build gets none of
   breakbulk's path remapping
   ([Source paths and debug information](../explanation/products.md#source-paths-and-debug-information)).

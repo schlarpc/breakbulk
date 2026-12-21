@@ -46,7 +46,7 @@ PostgreSQL through the usual `PG*` variables:
   entry.
 - `pg_ctl -w` waits until the server accepts connections.
 
-[`test.binaries.db`](../reference/options/packages.md#packagesnametestbinariesname)
+[`test.binaries.db`](../reference/options/packages.md#packagesnametestbinaries)
 starts the server for the `db` test binary only. Set `test.preRun` and
 `test.path` to start it for every test binary of the package.
 

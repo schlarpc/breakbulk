@@ -58,6 +58,11 @@ packages.my-crate.sources.workspaceManifest = { default, test, root, workspaceDi
 
 (for a workspace at the repository root, `root + "/Cargo.toml"`).
 
+A snapshot test that starts Cargo itself, such as `cargo run --example`
+to get the output it compares, needs the workspace, the vendored
+dependencies and a toolchain in its test run; see [Tests that run
+Cargo](nested-cargo.md#tests-that-run-cargo).
+
 ## insta
 
 insta runs `cargo metadata` to find the workspace root. That fails in a
