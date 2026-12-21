@@ -454,6 +454,79 @@ let
   # repository, is a path outside it, or does not exist fails naming the
   # option and the package; existing entries evaluate. Nested
   # evaluations check the messages, which builtins.tryEval does not give.
+  # A `.rs` file with a raw NUL byte, which Nix cannot read into a
+  # string, fails every view of its package naming the file, the package
+  # and `unscannedSources`; with the file there, the views evaluate and
+  # what the package's other files name is still put back (the library's
+  # `include_str!` of `tests/data.txt`, which `testsDir` takes out).
+  # Without `namedPaths`, nothing reads the files, and nothing is put
+  # back.
+  unscannedSourcesCheck =
+    let
+      expr = named: settings: ''
+        let
+          lib = import ${pkgs.path}/lib;
+          util = import ${../../lib/util.nix} { inherit lib; };
+          manifest = import ${../../lib/manifest.nix} { inherit lib util; };
+          sourceViews = import ${../../lib/source-views.nix} { inherit lib util manifest; };
+          views = sourceViews.packageViews {
+            root = /. + builtins.getEnv "ROOT";
+            name = "foo";
+            pkgDir = "foo";
+            settings = ${settings};
+          };
+        in
+        assert builtins.pathExists "''${views.src}/foo/tests/data.txt" == ${lib.boolToString named};
+        "evaluated"
+      '';
+      cases = {
+        file = expr true ''{ unscannedSources = [ "src/raw.rs" ]; }'';
+        dir = expr true ''{ unscannedSources = [ "src/raw" ]; }'';
+        none = expr true "{ }";
+        off = expr false "{ sources.namedPaths = null; }";
+      };
+    in
+    pkgs.runCommand "unscanned-sources"
+      (
+        cases
+        // {
+          nativeBuildInputs = [ pkgs.nix ];
+          passAsFile = lib.attrNames cases;
+        }
+      )
+      ''
+        export NIX_CONF_DIR=$TMPDIR/etc NIX_STATE_DIR=$TMPDIR/var/nix NIX_STORE_DIR=$TMPDIR/store
+        export NIX_LOCALSTATE_DIR=$TMPDIR/var NIX_LOG_DIR=$TMPDIR/var/log/nix
+        export ROOT=$TMPDIR/root
+        mkdir -p $ROOT/foo/src/raw $ROOT/foo/tests
+        touch $ROOT/foo/Cargo.toml
+        printf 'pub const DATA: &str = include_str!("../tests/data.txt");\nmod raw;\n' > $ROOT/foo/src/lib.rs
+        printf "pub const NUL: char = '\\0';\n" > $ROOT/foo/src/raw.rs
+        cp $ROOT/foo/src/raw.rs $ROOT/foo/src/raw/more.rs
+        echo data > $ROOT/foo/tests/data.txt
+        nix-store --init
+        # Only `src/raw.rs`: `src/raw/more.rs` fails.
+        if nix-instantiate --read-write-mode --eval $filePath 2> err; then
+          echo "file evaluated" >&2
+          exit 1
+        fi
+        grep -F 'add `"src/raw/more.rs"` to `packages.foo.unscannedSources`' err || { cat err >&2; exit 1; }
+        rm $ROOT/foo/src/raw/more.rs
+        [ "$(nix-instantiate --read-write-mode --eval $filePath)" = '"evaluated"' ]
+        cp $ROOT/foo/src/raw.rs $ROOT/foo/src/raw/more.rs
+        rm $ROOT/foo/src/raw.rs
+        echo 'mod more;' > $ROOT/foo/src/raw/mod.rs
+        [ "$(nix-instantiate --read-write-mode --eval $dirPath)" = '"evaluated"' ]
+        if nix-instantiate --read-write-mode --eval $nonePath 2> err; then
+          echo "none evaluated" >&2
+          exit 1
+        fi
+        grep -F 'breakbulk: while reading `foo/src/raw/more.rs` for the literal paths of package `foo`' err || { cat err >&2; exit 1; }
+        grep -F 'cannot be represented as a Nix string' err || { cat err >&2; exit 1; }
+        [ "$(nix-instantiate --read-write-mode --eval $offPath)" = '"evaluated"' ]
+        touch $out
+      '';
+
   sourcesEntriesCheck =
     let
       expr = settings: ''
@@ -890,6 +963,7 @@ in
 
   sources-sentinel = sourcesSentinelCheck;
   sources-entries = sourcesEntriesCheck;
+  unscanned-sources = unscannedSourcesCheck;
 
   special-args = specialArgsCheck;
 

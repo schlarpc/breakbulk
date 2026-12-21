@@ -92,7 +92,8 @@ let
       `include_bytes!` and `path = "…"` (`#[path]`), relative to the
       file, and the one after `env!("CARGO_MANIFEST_DIR")` in `concat!`,
       relative to the package. Read from the text, so a string in a
-      comment counts too.
+      comment counts too. The files of
+      [`unscannedSources`](#packagesnameunscannedsources) are not read.
   '';
 
   side = name: {
@@ -422,6 +423,31 @@ let
           A library, bin or build script that fails naming a path outside
           its source view ends with a hint naming the path and this
           option.
+        '';
+      };
+      unscannedSources = mkOption {
+        type = types.listOf (types.either types.path types.str);
+        default = [ ];
+        example = [ "src/svg/tests.rs" ];
+        description = ''
+          `.rs` files of this package, or directories of them, that
+          breakbulk does not read for the paths they name with a literal
+          string (the `references` of a `sources` step, which the
+          built-in `sources.namedPaths` entry puts back in the views).
+          Strings are relative to the package directory. For a file that
+          holds a raw NUL byte, which Rust allows in a char or string
+          literal (the byte itself, not the escape `\0`): Nix cannot
+          read such a file into a string, and
+          evaluation of every view of the package fails, naming the
+          file and this option. A path such a file names is then not
+          put back in a view that an earlier step took it out of
+          (`testsDir`, `targetRoots`); name it in
+          [`extraSources`](#packagesnameextrasources) or
+          [`test.sourceScope`](#packagesnametestsourcescope) if a unit
+          reads it. Source prediction reads the files itself, so a
+          predicted view still holds what they include. An entry
+          outside the repository, or one that does not exist, is an
+          evaluation error.
         '';
       };
       predictSources = {

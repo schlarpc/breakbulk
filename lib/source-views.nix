@@ -106,7 +106,8 @@ rec {
       checks =
         map (check "extraSources") (settings.extraSources or [ ])
         ++ map (check "test.sourceScope") ((settings.test or { }).sourceScope or [ ])
-        ++ map (check "test.runSources") ((settings.test or { }).runSources or [ ]);
+        ++ map (check "test.runSources") ((settings.test or { }).runSources or [ ])
+        ++ map (check "unscannedSources") (settings.unscannedSources or [ ]);
     in
     builtins.deepSeq checks settings;
 
@@ -255,18 +256,26 @@ rec {
   # (in `concat!`), relative to the package. Read from the text, not
   # parsed: a string in a comment counts too, which only keeps a file in
   # a view. A file with no `include`, `path =` or `CARGO_MANIFEST_DIR` is
-  # not matched against the pattern, which is the slow part.
+  # not matched against the pattern, which is the slow part. The files
+  # under `unscanned` (paths, or strings relative to the package
+  # directory) are not read: Nix cannot read a file with a NUL byte into
+  # a string, and the error it throws is one no expression can catch.
   literalReferences =
     {
       root,
       pkgDir,
       memberDirs ? [ ],
+      # The package's, for the message when a read fails.
+      name,
+      unscanned ? [ ],
     }:
     let
       rs = fs.toList (
-        fs.intersection (packageFileset {
-          inherit root pkgDir memberDirs;
-        }) (fs.fileFilter (f: f.type == "regular" && f.hasExt "rs") (manifest.at root pkgDir))
+        fs.difference
+          (fs.intersection (packageFileset {
+            inherit root pkgDir memberDirs;
+          }) (fs.fileFilter (f: f.type == "regular" && f.hasExt "rs") (manifest.at root pkgDir)))
+          (fs.unions (map (pathOf root pkgDir "unscannedSources") unscanned))
       );
       tokens = [
         "include"
@@ -310,7 +319,10 @@ rec {
         p:
         let
           from = util.normalizeRel (lib.path.removePrefix root p);
-          text = builtins.readFile p;
+          # Nix names the file but neither breakbulk nor the way around it.
+          text = builtins.addErrorContext "breakbulk: while reading `${from}` for the literal paths of package `${name}` (`references`, which `sources.namedPaths` uses); if Nix cannot read it (a NUL byte in a char or string literal), add `\"${util.relativeTo from pkgDir}\"` to `packages.${name}.unscannedSources`" (
+            builtins.readFile p
+          );
           dir = util.normalizeRel (builtins.dirOf from);
           named =
             m:
@@ -1006,16 +1018,17 @@ rec {
     }:
     let
       cargoTargets = map (t: { inherit (t) kind name path; }) targets;
+      checked = checkedSettings {
+        inherit
+          root
+          name
+          pkgDir
+          settings
+          ;
+      };
       es = entriesOf {
         inherit name extraFiles;
-        settings = checkedSettings {
-          inherit
-            root
-            name
-            pkgDir
-            settings
-            ;
-        };
+        settings = checked;
       };
       ordered = orderEntries {
         inherit name;
@@ -1023,7 +1036,13 @@ rec {
       };
       # One scan per package, shared by its units' descriptors.
       references = literalReferences {
-        inherit root pkgDir memberDirs;
+        inherit
+          root
+          pkgDir
+          memberDirs
+          name
+          ;
+        unscanned = checked.unscannedSources or [ ];
       };
       descriptor = unit: test: cargoTarget: {
         inherit
