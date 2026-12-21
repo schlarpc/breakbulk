@@ -7,7 +7,7 @@
 //!   `concat!(env!("CARGO_MANIFEST_DIR"), "…")` and
 //!   `#[debugger_visualizer]` files.
 //! - [`predict_build_script_run`]: the paths a build script declares with
-//!   literal `rerun-if-changed` directives, which are all Cargo reruns it
+//!   literal `rerun-if-changed` directives (with a `{NAME}` of a string `const`), which are all Cargo reruns it
 //!   for.
 //!
 //! Of the compile's `cfg` set only `test` is known: an item whose `#[cfg]`
@@ -27,7 +27,7 @@
 //! without touching the file system (`a/../b` is `b`); a path that leaves
 //! the view is dropped, since no view can hold it.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::path::Path;
 
@@ -157,10 +157,10 @@ pub fn predict_build_script_run(
     build_script: &str,
     manifest_dir: &str,
 ) -> RunPrediction {
-    let w = walk(view, build_script, manifest_dir, false);
+    let mut w = walk(view, build_script, manifest_dir, false);
     let mut out = RunPrediction {
         declared: BTreeSet::new(),
-        fallback: w.fallback,
+        fallback: std::mem::take(&mut w.fallback),
     };
     let mut any = false;
     for (file, value) in &w.literals {
@@ -172,7 +172,13 @@ pub fn predict_build_script_run(
             match directive.and_then(|d| d.split_once('=')) {
                 Some(("rerun-if-changed", path)) => {
                     any = true;
-                    if path.is_empty() || path.contains('{') {
+                    let resolved = if path.contains('{') || path.contains('}') {
+                        w.format_consts(path)
+                    } else {
+                        Some(path.to_owned())
+                    };
+                    let path = resolved.as_deref().unwrap_or_default();
+                    if path.is_empty() {
                         out.fallback.push(Fallback {
                             file: file.clone(),
                             reason: Reason::NonLiteralRerunIfChanged(line.to_owned()),
@@ -210,6 +216,12 @@ struct Walk<'a> {
     /// Every string literal, with its file: in the syntax tree and in
     /// macro arguments (`println!`'s format string).
     literals: Vec<(String, String)>,
+    /// The `const` and `static` items whose value is a string literal, by
+    /// name; None when two have the name with different values.
+    consts: HashMap<String, Option<String>>,
+    /// Every name a pattern binds (`let`, a parameter): a format string's
+    /// `{NAME}` is such a binding, not a `const`, when one has its name.
+    bound: HashSet<String>,
     /// Files already walked, with the module they were walked as.
     seen: HashSet<(String, Module)>,
 }
@@ -222,6 +234,8 @@ fn walk<'a>(view: &'a Path, crate_root: &str, manifest_dir: &str, test: bool) ->
         files: BTreeSet::new(),
         fallback: Vec::new(),
         literals: Vec::new(),
+        consts: HashMap::new(),
+        bound: HashSet::new(),
         seen: HashSet::new(),
     };
     match normalize(crate_root) {
@@ -262,6 +276,32 @@ enum Own {
 impl Walk<'_> {
     fn exists(&self, rel: &str) -> bool {
         self.view.join(rel).is_file()
+    }
+
+    /// A format string whose every argument is an inline `{NAME}` naming
+    /// a string `const` or `static`, formatted; None for any other
+    /// argument (`{}`, `{x:?}`, a binding, a name with two values).
+    fn format_consts(&self, s: &str) -> Option<String> {
+        let mut out = String::new();
+        let mut rest = s;
+        while let Some(i) = rest.find(['{', '}']) {
+            out.push_str(&rest[..i]);
+            let tail = &rest[i..];
+            if tail.starts_with("{{") || tail.starts_with("}}") {
+                out.push_str(&tail[..1]);
+                rest = &tail[2..];
+                continue;
+            }
+            let end = tail.strip_prefix('{')?.find('}')? + 1;
+            let name = &tail[1..end];
+            if self.bound.contains(name) {
+                return None;
+            }
+            out.push_str(self.consts.get(name)?.as_deref()?);
+            rest = &tail[end + 1..];
+        }
+        out.push_str(rest);
+        Some(out)
     }
 
     fn fall(&mut self, file: &str, reason: Reason) {
@@ -432,6 +472,19 @@ fn lit_str(e: &Expr) -> Option<String> {
 }
 
 impl FileVisitor<'_, '_> {
+    fn string_const(&mut self, name: &syn::Ident, value: &Expr) {
+        let value = lit_str(value);
+        self.w
+            .consts
+            .entry(name.to_string())
+            .and_modify(|v| {
+                if *v != value {
+                    *v = None;
+                }
+            })
+            .or_insert(value);
+    }
+
     fn off(&self, attrs: &[Attribute]) -> bool {
         cfg_off(attrs, self.w.test)
     }
@@ -865,6 +918,21 @@ impl<'ast> Visit<'ast> for FileVisitor<'_, '_> {
 
     fn visit_attribute(&mut self, a: &'ast syn::Attribute) {
         self.meta(&a.meta);
+    }
+
+    fn visit_item_const(&mut self, c: &'ast syn::ItemConst) {
+        self.string_const(&c.ident, &c.expr);
+        visit::visit_item_const(self, c);
+    }
+
+    fn visit_item_static(&mut self, s: &'ast syn::ItemStatic) {
+        self.string_const(&s.ident, &s.expr);
+        visit::visit_item_static(self, s);
+    }
+
+    fn visit_pat_ident(&mut self, p: &'ast syn::PatIdent) {
+        self.w.bound.insert(p.ident.to_string());
+        visit::visit_pat_ident(self, p);
     }
 
     fn visit_lit_str(&mut self, s: &'ast LitStr) {

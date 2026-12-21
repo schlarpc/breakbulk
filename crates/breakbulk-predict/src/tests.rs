@@ -412,6 +412,45 @@ fn run_with_computed_paths_falls_back() {
     ));
 }
 
+#[test]
+fn run_paths_from_string_consts() {
+    let r = run(&[(
+        "c/build.rs",
+        r#"
+        const DATA: &str = "data/products.toml";
+        static DIR: &'static str = "proto";
+        fn main() {
+            println!("cargo::rerun-if-changed={DATA}");
+            println!("cargo:rerun-if-changed={DIR}/{{x}}.proto");
+        }
+        "#,
+    )]);
+    assert_eq!(
+        r.declared.iter().collect::<Vec<_>>(),
+        ["c/data/products.toml", "c/proto/{x}.proto"]
+    );
+    assert!(r.fallback.is_empty(), "{:?}", r.fallback);
+    // Not a binding of the name, a positional or formatted argument, a
+    // name two consts give different values, or a const of another type.
+    for body in [
+        r#"const P: &str = "a"; fn main() { let P = "b"; println!("cargo:rerun-if-changed={P}"); }"#,
+        r#"const P: &str = "a"; fn main() { println!("cargo:rerun-if-changed={}", P); }"#,
+        r#"const P: &str = "a"; fn main() { println!("cargo:rerun-if-changed={P:?}"); }"#,
+        r#"const P: &str = "a"; mod m { const P: &str = "b"; } fn main() { println!("cargo:rerun-if-changed={P}"); }"#,
+        r#"const P: u8 = 1; fn main() { println!("cargo:rerun-if-changed={P}"); }"#,
+    ] {
+        let r = run(&[("c/build.rs", body)]);
+        assert!(
+            matches!(
+                reasons(&r.fallback)[..],
+                [Reason::NonLiteralRerunIfChanged(_)]
+            ),
+            "{body}: {:?}",
+            r
+        );
+    }
+}
+
 fn tree(dir: &Path) -> Vec<String> {
     fn walk(base: &Path, at: &Path, out: &mut Vec<String>) {
         let mut es: Vec<_> = std::fs::read_dir(at)
