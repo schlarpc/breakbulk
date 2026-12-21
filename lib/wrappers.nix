@@ -83,13 +83,8 @@
           echo "cargoTargetLayout: BREAKBULK_SOURCE_ROOT is not set" >&2
           exit 1
         fi
-        PATH=${
-          lib.makeBinPath [
-            pkgs.coreutils
-            pkgs.gnused
-            pkgs.gnugrep
-          ]
-        }''${PATH:+:$PATH}
+        PATH=${lib.makeBinPath [ pkgs.coreutils ]}''${PATH:+:$PATH}
+        sed=${pkgs.gnused}/bin/sed
         ${util.forwardSignalsScript "${pkgs.coreutils}/bin/env"}
         repo=$(mktemp -d "''${TMPDIR:-/tmp}/breakbulk-repo.XXXXXX")
         trap 'rm -rf "$repo"' EXIT
@@ -117,15 +112,17 @@
           pad=$((''${#old} - ''${#new}))
           if [ "$pad" -lt 0 ]; then
             echo "cargoTargetLayout: env!(\"$name\") stays $old in the test binary: $new is longer" >&2
-          elif ${lib.boolToString (!pkgs.stdenv.hostPlatform.isDarwin)} && grep -qaF -- "$old" "$bin"; then
+          elif ${
+            lib.boolToString (!pkgs.stdenv.hostPlatform.isDarwin)
+          } && ${pkgs.gnugrep}/bin/grep -qaF -- "$old" "$bin"; then
             new=$repo/$(printf "%''${pad}s" "" | tr ' ' /)''${new#"$repo"/}
-            script+=(-e "s|$(printf '%s' "$old" | sed 's/[].*^$|\[]/\\&/g')|$(printf '%s' "$new" | sed 's/[\\&|]/\\&/g')|g")
+            script+=(-e "s|$(printf '%s' "$old" | "$sed" 's/[].*^$|\[]/\\&/g')|$(printf '%s' "$new" | "$sed" 's/[\\&|]/\\&/g')|g")
           fi
           binEnv+=("$name=$new")
         done < <(env -0)
         dest=$deps/''${bin##*/}
         if [ ''${#script[@]} -gt 0 ]; then
-          LC_ALL=C sed "''${script[@]}" "$bin" > "$dest"
+          LC_ALL=C "$sed" "''${script[@]}" "$bin" > "$dest"
           chmod +x "$dest"
         else
           __bb_place "$bin" "$dest"
