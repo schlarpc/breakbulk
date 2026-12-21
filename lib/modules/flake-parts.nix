@@ -43,7 +43,10 @@ in
           defaultText = lib.literalExpression "self";
           description = ''
             The repository root given to mkRepository: the flake's `self`
-            (the default) or a path (`./.`). `null` turns breakbulk off.
+            (the default), a path (`./.`), or a store path, such as a
+            derivation whose output is the source tree (built at
+            evaluation, an import from derivation). `null` turns
+            breakbulk off.
           '';
         };
         modules = mkOption {
