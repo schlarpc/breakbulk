@@ -1,0 +1,4 @@
+[package]
+name = "rstest"
+version.workspace = true
+edition.workspace = true

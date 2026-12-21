@@ -238,6 +238,11 @@ packages.web.predictSources.pathArguments = {
 };
 ```
 
+The curated defaults name the macros of `pest_derive`, `wit-bindgen`,
+`wasmtime`, `snapbox`, `rstest`, `testing_macros` and `deno_core` for the
+packages that depend on them directly, and keep every `.witx` file for
+`wiggle`'s.
+
 A file outside the package directory needs only
 [`extraSources`](../reference/options/packages.md#packagesnameextrasources):
 predicted views keep every file of the unit's view outside the package

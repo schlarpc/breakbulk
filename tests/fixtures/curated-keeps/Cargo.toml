@@ -1,12 +1,32 @@
-# The curated `predictSources.keep` of proc-macro-crate, find-crate and
-# bevy_macro_utils (lib/sys-defaults-dependents.nix): each `mac-*` proc
-# macro asks one of them for its own name in the caller's Cargo.toml,
-# which the crate reads from CARGO_MANIFEST_DIR, and each `use-*` binary
-# calls one macro. One crate per pair, so each keep is the only one that
-# reaches its `use-*` package.
+# The curated `sysDefaults.dependents` entries for crates whose macros
+# read files source prediction cannot see (lib/sys-defaults-dependents.nix).
+#
+# `predictSources.keep`: each `mac-*` proc macro asks proc-macro-crate,
+# find-crate or bevy_macro_utils for its own name in the caller's
+# Cargo.toml, which the crate reads from CARGO_MANIFEST_DIR, and each
+# `use-*` binary calls one macro. One crate per pair, so each keep is the
+# only one that reaches its `use-*` package.
+#
+# `predictSources.pathArguments`: `use-pest` derives a parser from a
+# grammar file with the real pest_derive, `use-snapbox`'s test compares
+# against a `snapbox::file![…]` snapshot, and `use-stubs` calls macros of
+# local crates named after wit-bindgen, wasmtime, wiggle, deno_core,
+# testing_macros and rstest (`stubs/`), which read the files their
+# arguments name as the real ones do.
 [workspace]
 resolver = "2"
-members = ["mac-pmc", "mac-fc", "mac-bevy", "use-pmc", "use-fc", "use-bevy"]
+members = [
+    "mac-pmc",
+    "mac-fc",
+    "mac-bevy",
+    "use-pmc",
+    "use-fc",
+    "use-bevy",
+    "use-pest",
+    "use-snapbox",
+    "use-stubs",
+    "stubs/*",
+]
 
 [workspace.package]
 version = "0.1.0"

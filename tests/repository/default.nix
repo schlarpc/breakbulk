@@ -714,7 +714,14 @@ let
     mkRepo (fixtures + "/curated-keeps") (
       [
         (oneWs ".")
-        { workspaces.main.memberDefaults.predictSources.enable = true; }
+        {
+          workspaces.main.memberDefaults.predictSources.enable = true;
+          packages.use-snapbox.predictSources.testCompiles = true;
+          packages.use-stubs.predictSources.testCompiles = true;
+          # The check reads the runs' output.
+          packages.use-snapbox.test.postRun = ''cp "$log" "$out/log"'';
+          packages.use-stubs.test.postRun = ''cp "$log" "$out/log"'';
+        }
       ]
       ++ modules
     );
@@ -2076,7 +2083,9 @@ in
         }
         && !(argSpecs."src:ps#run/custom-build/build-script-build" ? pathArguments)
       )
-      "predict-sources: pathArguments specs ${builtins.toJSON (lib.mapAttrs (_: s: s.pathArguments or null) argSpecs)}";
+      "predict-sources: pathArguments specs ${
+        builtins.toJSON (lib.mapAttrs (_: s: s.pathArguments or null) argSpecs)
+      }";
     assert lib.assertMsg (lib.elem "Cargo.toml"
       (specsOf clippy "clippy")."src:ps#lib/ps".keep
     ) "predict-sources: a clippy variant's lib view does not keep the workspace's Cargo.toml";
@@ -2150,45 +2159,83 @@ in
         touch $out
       '';
 
-  # The curated keeps of the crates that read their dependent's
-  # Cargo.toml (lib/sys-defaults-dependents.nix), with source prediction
-  # on: each `use-*` binary of the curated-keeps fixture builds and
-  # prints the name its proc macro found in its Cargo.toml; without the
-  # one crate's keep (its `sysDefaults.dependents` entry null), its
-  # `use-*` binary fails to compile: proc-macro-crate and find-crate
-  # return an error the macro turns into `compile_error!`, and
-  # bevy_macro_utils panics.
+  # The curated entries of the crates whose macros read files
+  # (lib/sys-defaults-dependents.nix), with source prediction on.
+  # `predictSources.keep`: each `use-*` binary of the curated-keeps
+  # fixture builds and prints the name its proc macro found in its
+  # Cargo.toml; without the one crate's keep (its `sysDefaults.dependents`
+  # entry null), its `use-*` binary fails to compile: proc-macro-crate and
+  # find-crate return an error the macro turns into `compile_error!`, and
+  # bevy_macro_utils panics. `predictSources.pathArguments`: use-pest's
+  # grammar, use-snapbox's `file![…]` snapshot (its test compile
+  # predicted), and the files use-stubs' stand-in macros read are in the
+  # predicted views of the units that use them; without pest_derive's or
+  # deno_core's (a `macro_rules!` around `include_str!`), the compile fails
+  # naming the file.
   curated-keeps =
     let
       kept = curatedKeeps;
       without =
-        crate: user: patterns:
+        crate: user: kind: patterns:
         expectFailure "curated-keeps-${user}"
           (unitsNamed (inst (curatedKeepsRepo [
             { sysDefaults.dependents.${crate} = null; }
-          ])) "build")."${user}-0.1.0-bin"
+          ])) "build")."${user}-0.1.0-${kind}"
           patterns;
+      specs = (inst kept).sources.predictedSpecs;
       # The control: the keep is what puts Cargo.toml in the view.
-      keepOf = p: (inst kept).sources.predictedSpecs."src:${p}".keep;
+      keepOf = p: specs."src:${p}".keep;
+      argsOf = k: lib.attrNames (specs.${k}.pathArguments or { });
+      explained = kept.workspaces.main.target.${native}.variants.default.explainPredictions;
     in
     assert lib.assertMsg (lib.all (p: lib.elem "${p}/Cargo.toml" (keepOf "${p}#bin/${p}")) [
       "use-pmc"
       "use-fc"
       "use-bevy"
     ]) "curated-keeps: a use-* view does not keep its Cargo.toml";
+    assert lib.assertMsg
+      (
+        argsOf "src:use-pest#bin/use-pest" == [ "grammar" ]
+        && argsOf "test-src:use-snapbox#test/t" == [ "file" ]
+        && lib.elem "Cargo.toml" specs."test-src:use-snapbox#test/t".keep
+        &&
+          argsOf "src:use-stubs#lib/use_stubs" == [
+            "ascii_str_include"
+            "base_dir"
+            "bindgen"
+            "extension"
+            "files"
+            "fixture"
+            "generate"
+            "include_js_files"
+            "include_lazy_loaded_js_files"
+          ]
+        && lib.elem "use-stubs/witx/a.witx" (keepOf "use-stubs#lib/use_stubs")
+        # Not for a crate that depends on them only through another.
+        && argsOf "src:use-pmc#bin/use-pmc" == [ ]
+      )
+      "curated-keeps: pathArguments ${
+        builtins.toJSON (lib.mapAttrs (_: s: s.pathArguments or null) specs)
+      }";
     pkgs.runCommand "curated-keeps"
       {
         pmc = kept.workspaces.main.packages.use-pmc;
         fc = kept.workspaces.main.packages.use-fc;
         bevy = kept.workspaces.main.packages.use-bevy;
-        pmcMissing = without "proc-macro-crate" "use-pmc" [
+        pest = kept.workspaces.main.packages.use-pest;
+        snapboxRun = (inst kept).testRuns.use-snapbox.t;
+        stubsRun = (inst kept).testRuns.use-stubs."lib/use_stubs";
+        inherit explained;
+        pestMissing = without "pest_derive" "use-pest" "bin" [ "words.pest" ];
+        denoMissing = without "deno_core" "use-stubs" "lib" [ "use-stubs/js/a.js" ];
+        pmcMissing = without "proc-macro-crate" "use-pmc" "bin" [
           "proc-macro-crate: Could not find `Cargo.toml` in manifest dir"
         ];
-        fcMissing = without "find-crate" "use-fc" [
+        fcMissing = without "find-crate" "use-fc" "bin" [
           "find-crate: "
           "No such file or directory"
         ];
-        bevyMissing = without "bevy_macro_utils" "use-bevy" [
+        bevyMissing = without "bevy_macro_utils" "use-bevy" "bin" [
           "proc macro panicked"
           "Cargo manifest does not exist at path"
         ];
@@ -2197,7 +2244,20 @@ in
         [ "$($pmc/bin/use-pmc)" = mac_pmc ]
         [ "$($fc/bin/use-fc)" = mac_fc ]
         [ "$($bevy/bin/use-bevy)" = mac_bevy ]
+        [ "$($pest/bin/use-pest)" = "2 words" ]
+        grep -q 'test greeting ... ok' $snapboxRun/log
+        grep -q 'test tests::all ... ok' $stubsRun/log
+        grep -q 'test tests::fixtures ... ok' $stubsRun/log
+        grep -qx 'src:use-pest#bin/use-pest: predicted, 2 paths' $explained
+        grep -qx '  use-pest/src/words.pest' $explained
+        grep -qx '  use-snapbox/tests/snapshots/greeting.txt' $explained
+        grep -qx '  use-stubs/fixtures' $explained
+        grep -qx '  use-stubs/js' $explained
+        ! grep -q 'use-stubs/README.md' $explained
         mkdir -p $out
+        cp $explained $out/explained
+        cp $pestMissing/log $out/pest.log
+        cp $denoMissing/log $out/deno.log
         cp $pmcMissing/log $out/pmc.log
         cp $fcMissing/log $out/fc.log
         cp $bevyMissing/log $out/bevy.log

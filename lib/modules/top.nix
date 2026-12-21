@@ -410,7 +410,15 @@ in
         directly a
         [`buildScript.outDirRemove`](packages.md#packagesnamebuildscriptoutdirremove)
         rule that deletes CMake's `CMakeFiles` beside its
-        `CMakeCache.txt`.
+        `CMakeCache.txt`. `proc-macro-crate`, `find-crate` and
+        `bevy_macro_utils` keep the `Cargo.toml` their macros read in
+        predicted views
+        ([`predictSources.keep`](packages.md#packagesnamepredictsourceskeep)),
+        and `pest_derive`, `wit-bindgen`, `wasmtime`, `snapbox`, `rstest`,
+        `testing_macros` and `deno_core` name the macros of theirs that
+        read the files their arguments name
+        ([`predictSources.pathArguments`](packages.md#packagesnamepredictsourcespatharguments))
+        for their direct dependents; `wiggle`'s keep every `.witx` file.
       '';
     };
 

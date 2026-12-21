@@ -36,7 +36,14 @@ entries cover them:
   file. An edit to the root manifest then rebuilds that package's test
   binaries and re-runs its tests; its library, bins and products never
   see the file. trycmd, which depends on snapbox, needs nothing: it calls
-  none of these macros.
+  none of these macros. With
+  [`predictSources.testCompiles`](../reference/options/packages.md#packagesnamepredictsourcestestcompiles),
+  the test runs read `file!["…"]` snapshots from the test compile's
+  predicted view, so the entry also names `file` in
+  [`predictSources.pathArguments`](../reference/options/packages.md#packagesnamepredictsourcespatharguments):
+  each test compile keeps the snapshots its sources name, relative to
+  the file, and the root `Cargo.toml`. A snapshot edit then rebuilds the
+  test binaries that name it.
 - **expect-test**: every package that depends on it gets
   `CARGO_WORKSPACE_DIR` in its test runs' environment, the workspace root
   in the files the run reads (as `INSTA_WORKSPACE_ROOT`

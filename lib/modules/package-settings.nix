@@ -533,8 +533,11 @@ let
             compile's `test.sourceScope`. The curated defaults keep `Cargo.toml` for the
             dependents of `proc-macro-crate` (also the workspace's),
             `find-crate` and `bevy_macro_utils`, which read it from
-            `CARGO_MANIFEST_DIR`, and a variant's `wrapperConfig.workingDirFiles`
-            are kept (clippy's: the working directory's `Cargo.toml`).
+            `CARGO_MANIFEST_DIR`, the workspace's `Cargo.toml` for the
+            test compiles of `snapbox`'s direct dependents, and every
+            `.witx` file for the compiles of `wiggle`'s, and a variant's
+            `wrapperConfig.workingDirFiles` are kept (clippy's: the working
+            directory's `Cargo.toml`).
           '';
         };
         buildScriptRuns = mkOption {
@@ -630,7 +633,15 @@ let
             reads nothing. Only units whose sources use the macro keep
             the files, unlike [`keep`](#packagesnamepredictsourceskeep).
             A use inside a `macro_rules!` body makes the unit fall back.
-            `null` (or `enable = false`) removes an entry.
+            `null` (or `enable = false`) removes an entry. The curated
+            [`sysDefaults.dependents`](repository.md#sysdefaultsdependents)
+            entries name the macros of `pest_derive` (`grammar`),
+            `wit-bindgen` (`generate`) and `wasmtime` (`bindgen`), with
+            their default `wit` directory, `snapbox` (`file`), `rstest`
+            (`files`, `base_dir`), `testing_macros` (`fixture`) and
+            `deno_core` (`extension`, `include_js_files`,
+            `include_lazy_loaded_js_files`, `ascii_str_include`) for their
+            direct dependents.
           '';
         };
       };

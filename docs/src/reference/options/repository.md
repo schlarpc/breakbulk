@@ -869,7 +869,7 @@ over ` sysDefaults.packages ` and under ` memberDefaults `
 The curated entries are defined at ` mkDefault ` priority, so a
 plain definition replaces one: ` null ` turns it off, a function
 replaces it, and ` sysDefaults.dependents = lib.mkForce { } ` drops
-them all\. They are: ` autocfg `, ` bevy_macro_utils `, ` bindgen `, ` cmake `, ` cxx-build `, ` expect-test `, ` find-crate `, ` glib-build-tools `, ` insta `, ` lalrpop `, ` proc-macro-crate `, ` slint-build `, ` snapbox `, ` tauri-build `, ` vergen `, ` vergen-lib `\.
+them all\. They are: ` autocfg `, ` bevy_macro_utils `, ` bindgen `, ` cmake `, ` cxx-build `, ` deno_core `, ` expect-test `, ` find-crate `, ` glib-build-tools `, ` insta `, ` lalrpop `, ` pest_derive `, ` proc-macro-crate `, ` rstest `, ` slint-build `, ` snapbox `, ` tauri-build `, ` testing_macros `, ` vergen `, ` vergen-lib `, ` wasmtime `, ` wiggle `, ` wit-bindgen `\.
 ` insta ` sets ` INSTA_WORKSPACE_ROOT ` to the workspace root of the
 run’s files and ` INSTA_UPDATE = "no" `, in test runs and doctests
 (see [Run snapshot tests](\.\./\.\./how-to/snapshot-tests\.md))\.
@@ -883,7 +883,15 @@ to ` false `\. ` cmake ` gives each package that depends on it
 directly a
 [` buildScript.outDirRemove `](packages\.md\#packagesnamebuildscriptoutdirremove)
 rule that deletes CMake’s ` CMakeFiles ` beside its
-` CMakeCache.txt `\.
+` CMakeCache.txt `\. ` proc-macro-crate `, ` find-crate ` and
+` bevy_macro_utils ` keep the ` Cargo.toml ` their macros read in
+predicted views
+([` predictSources.keep `](packages\.md\#packagesnamepredictsourceskeep)),
+and ` pest_derive `, ` wit-bindgen `, ` wasmtime `, ` snapbox `, ` rstest `,
+` testing_macros ` and ` deno_core ` name the macros of theirs that
+read the files their arguments name
+([` predictSources.pathArguments `](packages\.md\#packagesnamepredictsourcespatharguments))
+for their direct dependents; ` wiggle `’s keep every ` .witx ` file\.
 
 *Type:*
 attribute set of (null or (function that evaluates to a(n) module))

@@ -24,6 +24,13 @@ let
       # removes it.
       config = lib.mkIf buildDependency { predictSources.buildScriptRuns = lib.mkForce false; };
     };
+  # `predictSources.pathArguments` entries for a crate's direct dependents.
+  pathArguments =
+    entries:
+    { direct, ... }:
+    {
+      config = lib.mkIf direct { predictSources.pathArguments = entries; };
+    };
 in
 {
   # insta finds snapshots under `INSTA_WORKSPACE_ROOT`, else through
@@ -76,10 +83,34 @@ in
   # the macros expand in the crate that calls them, and trycmd (1.2.1),
   # which depends on snapbox, calls none of them; its cases are relative
   # to the run's working directory.
+  #
+  # `file!["…"]` is relative to the file that uses it, under that root:
+  # a test compiled in a predicted view (`testCompiles`) reads it from
+  # that view when it runs, so `pathArguments` keeps it there, and keeps
+  # the workspace's `Cargo.toml` that finds the root (in the package
+  # directory for a root package; a member's view has it already).
+  # `file![_]` reads `tests/snapshots/` from the run's working directory.
   snapbox =
     { direct, ... }:
     {
       config = lib.mkIf direct {
+        predictSources.pathArguments.file.relativeTo = [ "file" ];
+        predictSources.keep = [
+          (
+            {
+              test,
+              root,
+              workspaceDir,
+              ...
+            }:
+            if test then
+              lib.fileset.maybeMissing (
+                root + "/${if workspaceDir == "" then "" else workspaceDir + "/"}Cargo.toml"
+              )
+            else
+              lib.fileset.unions [ ]
+          )
+        ];
         sources.workspaceManifest =
           {
             default,
@@ -119,6 +150,69 @@ in
   bevy_macro_utils = {
     predictSources.keep = [ "Cargo.toml" ];
   };
+
+  # Macros that read the files their arguments name, relative to the
+  # caller's `CARGO_MANIFEST_DIR` unless said otherwise (checked in each
+  # crate's source, latest release, 2026-12). Only direct dependents: the
+  # macros expand in the crate that calls them. `pathArguments`, not
+  # `keep`: only the units whose sources use the macro keep the files.
+  #
+  # pest_derive 2.9: `#[grammar = "…"]` is relative to the package
+  # directory, else to its `src/`; `grammar_inline` reads nothing.
+  pest_derive = pathArguments {
+    grammar.relativeTo = [
+      "."
+      "src"
+    ];
+  };
+  # wit-bindgen 0.64 `generate!` and wasmtime 52 `component::bindgen!`:
+  # `path` (a `.wit` file, or a package directory with its `deps/`), and
+  # without one the `wit` directory, which both also read beside
+  # `inline` when it exists.
+  wit-bindgen = pathArguments { generate.paths = [ "wit" ]; };
+  wasmtime = pathArguments { bindgen.paths = [ "wit" ]; };
+  # rstest 0.29 `#[files("glob")]` and its `#[base_dir = "…"]`, and
+  # testing_macros 3 `#[fixture("glob")]`: globs under the package
+  # directory, whose files the generated tests also read when they run,
+  # from the compile's view.
+  rstest = pathArguments {
+    files.relativeTo = [ "." ];
+    base_dir.relativeTo = [ "." ];
+  };
+  testing_macros = pathArguments { fixture.relativeTo = [ "." ]; };
+  # deno_core 0.414: `extension!`'s and `include_js_files!`'s files (and
+  # `dir`) under the package directory, whose path the crate keeps for a
+  # snapshot that reads them later, and `ascii_str_include!`, an
+  # `include_str!`.
+  deno_core = pathArguments {
+    extension.relativeTo = [ "." ];
+    include_js_files.relativeTo = [ "." ];
+    include_lazy_loaded_js_files.relativeTo = [ "." ];
+    ascii_str_include.relativeTo = [ "file" ];
+  };
+  # wiggle 52 `from_witx!`: its `witx` files, and the files those `use`,
+  # relative to each (witx 0.9), which no argument names: every `.witx`
+  # file of the package, for the compiles that can expand the macro.
+  wiggle =
+    { direct, ... }:
+    {
+      config = lib.mkIf direct {
+        predictSources.keep = [
+          (
+            {
+              cargoTarget,
+              root,
+              packageDir,
+              ...
+            }:
+            if cargoTarget.kind == "custom-build" then
+              lib.fileset.unions [ ]
+            else
+              lib.fileset.fileFilter (f: f.hasExt "witx") (root + "/${packageDir}")
+          )
+        ];
+      };
+    };
 
   # CMake's configure log in `CMakeFiles` names randomly named
   # try-compile directories, so a run that configures a CMake project is

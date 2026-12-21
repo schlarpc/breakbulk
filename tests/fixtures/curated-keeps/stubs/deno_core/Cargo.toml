@@ -1,0 +1,4 @@
+[package]
+name = "deno_core"
+version.workspace = true
+edition.workspace = true

@@ -1,0 +1,8 @@
+[package]
+name = "use-pest"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+pest = "=2.9.7"
+pest_derive = "=2.9.7"

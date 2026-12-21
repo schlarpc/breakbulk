@@ -1,0 +1,14 @@
+[package]
+name = "use-stubs"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+deno_core = { path = "../stubs/deno_core" }
+rstest = { path = "../stubs/rstest" }
+wasmtime = { path = "../stubs/wasmtime" }
+wiggle = { path = "../stubs/wiggle" }
+wit-bindgen = { path = "../stubs/wit-bindgen" }
+
+[dev-dependencies]
+testing_macros = { path = "../stubs/testing_macros" }

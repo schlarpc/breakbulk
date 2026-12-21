@@ -1,0 +1,2 @@
+word = { ASCII_ALPHA+ }
+words = { SOI ~ word ~ (" " ~ word)* ~ EOI }
