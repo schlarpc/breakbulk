@@ -495,7 +495,74 @@ those crates build their bundled copies\.
 The curated entries are defined at ` mkDefault ` priority, so a
 plain definition replaces one: ` null ` turns it off, a module
 replaces it, and ` sysDefaults.packages = lib.mkForce { } ` drops
-them all\. They are: ` alsa-sys `, ` atk-sys `, ` aws-lc-sys `, ` cairo-rs `, ` cairo-sys-rs `, ` capnp-rpc `, ` cargo `, ` curl-sys `, ` dbus `, ` evdev-sys `, ` expat-sys `, ` foundationdb `, ` foundationdb-sys `, ` freetype-sys `, ` fuser `, ` gdk-pixbuf `, ` gdk-pixbuf-sys `, ` gdk-sys `, ` gdk4-sys `, ` gdkx11-sys `, ` gio-sys `, ` glib-sys `, ` gobject-sys `, ` graphene-sys `, ` gsk4-sys `, ` gtk-sys `, ` gtk4-sys `, ` javascriptcore-rs-sys `, ` libdbus-sys `, ` libgit2-sys `, ` libseat-sys `, ` libsqlite3-sys `, ` libssh2-sys `, ` libudev-sys `, ` libz-sys `, ` nettle-sys `, ` openssl `, ` openssl-sys `, ` opentelemetry-proto `, ` pam-sys `, ` pango-sys `, ` pangocairo-sys `, ` pq-sys `, ` prost-wkt-types `, ` rdkafka-sys `, ` rink `, ` sequoia-guide `, ` sequoia-ipc `, ` sequoia-openpgp `, ` sequoia-openpgp-ffi `, ` sequoia-sq `, ` sequoia-store `, ` sequoia-tool `, ` servo-fontconfig-sys `, ` soup3-sys `, ` thrussh-libsodium `, ` tonic-reflection `, ` webkit2gtk-sys `, ` xcb `, ` zstd-sys `\.
+them all\. They are listed below with what each sets
+(lib/sys-defaults\.nix)\. A package is named by its attribute in the
+package set (` pkg-config ` is ` p.pkg-config `), and “for versions”
+settings apply to the locked versions that Cargo version
+requirement matches\. No entry sets a variable that switches a
+crate from its bundled C library to the system’s; set one per
+package to opt in\.
+
+ - ` alsa-sys `: native inputs ` pkg-config `, inputs ` alsa-lib `
+ - ` atk-sys `: native inputs ` pkg-config `, inputs ` atk `
+ - ` aws-lc-sys `: for versions ` <0.42.0 `, native inputs ` cmake `, ` env.AWS_LC_SYS_CMAKE_BUILDER = "1" `
+ - ` cairo-rs `: inputs ` cairo `
+ - ` cairo-sys-rs `: native inputs ` pkg-config `, inputs ` cairo `
+ - ` capnp-rpc `: native inputs ` capnproto `
+ - ` cargo `: inputs ` openssl `, ` zlib `, ` curl `
+ - ` curl-sys `: native inputs ` pkg-config `, inputs ` zlib `, ` curl `
+ - ` dbus `: native inputs ` pkg-config `, inputs ` dbus `
+ - ` evdev-sys `: native inputs ` pkg-config `, inputs ` libevdev `
+ - ` expat-sys `: native inputs ` cmake `
+ - ` foundationdb `: inputs ` foundationdb `
+ - ` foundationdb-sys `: inputs ` foundationdb `
+ - ` freetype-sys `: for versions ` <0.21.0 `, native inputs ` cmake `; for versions ` >=0.21.0 `, native inputs ` pkg-config `, inputs ` freetype `
+ - ` fuser `: native inputs ` pkg-config `, inputs ` fuse3 `
+ - ` gdk-pixbuf `: inputs ` dbus-glib `, ` gdk-pixbuf `
+ - ` gdk-pixbuf-sys `: native inputs ` pkg-config `, inputs ` gdk-pixbuf `
+ - ` gdk-sys `: native inputs ` pkg-config `, inputs ` gtk3 `
+ - ` gdk4-sys `: native inputs ` pkg-config `, inputs ` gtk4 `
+ - ` gdkx11-sys `: native inputs ` pkg-config `, inputs ` gtk3 `
+ - ` gio-sys `: native inputs ` pkg-config `, inputs ` dbus-glib `
+ - ` glib-sys `: native inputs ` pkg-config `, inputs ` glib `
+ - ` gobject-sys `: native inputs ` pkg-config `, inputs ` dbus-glib `
+ - ` graphene-sys `: native inputs ` pkg-config `, ` gobject-introspection `, inputs ` graphene `
+ - ` gsk4-sys `: native inputs ` pkg-config `, inputs ` gtk4 `
+ - ` gtk-sys `: native inputs ` pkg-config `, inputs ` gtk3 `
+ - ` gtk4-sys `: native inputs ` pkg-config `, inputs ` gtk4 `
+ - ` javascriptcore-rs-sys `: native inputs ` pkg-config `, inputs ` webkitgtk_4_1 `
+ - ` libdbus-sys `: native inputs ` pkg-config `, inputs ` dbus `
+ - ` libgit2-sys `: native inputs ` pkg-config `, inputs ` openssl `, ` zlib `, ` libgit2 `
+ - ` libseat-sys `: native inputs ` pkg-config `, inputs ` seatd `
+ - ` libsqlite3-sys `: native inputs ` pkg-config `, inputs ` sqlite `
+ - ` libssh2-sys `: native inputs ` pkg-config `, inputs ` openssl `, ` zlib `, ` libssh2 `
+ - ` libudev-sys `: native inputs ` pkg-config `, inputs ` udev `
+ - ` libz-sys `: native inputs ` pkg-config `, inputs ` zlib `
+ - ` nettle-sys `: native inputs ` pkg-config `, ` rustPlatform.bindgenHook `, inputs ` nettle `
+ - ` openssl `: inputs ` openssl `
+ - ` openssl-sys `: native inputs ` pkg-config `, inputs ` openssl `
+ - ` opentelemetry-proto `: native inputs ` protobuf `
+ - ` pam-sys `: inputs ` linux-pam `
+ - ` pango-sys `: native inputs ` pkg-config `, inputs ` pango `
+ - ` pangocairo-sys `: native inputs ` pkg-config `, inputs ` pango `
+ - ` pq-sys `: native inputs ` pkg-config `, inputs ` libpq `
+ - ` prost-wkt-types `: native inputs ` protobuf `
+ - ` rdkafka-sys `: native inputs ` pkg-config `, inputs ` rdkafka `
+ - ` rink `: inputs ` gmp `
+ - ` sequoia-guide `: inputs ` gmp `
+ - ` sequoia-ipc `: inputs ` gmp `
+ - ` sequoia-openpgp `: inputs ` gmp `
+ - ` sequoia-openpgp-ffi `: inputs ` gmp `
+ - ` sequoia-sq `: inputs ` sqlite `, ` gmp `
+ - ` sequoia-store `: native inputs ` capnproto `, inputs ` sqlite `, ` gmp `
+ - ` sequoia-tool `: native inputs ` capnproto `, inputs ` sqlite `, ` gmp `
+ - ` servo-fontconfig-sys `: native inputs ` pkg-config `, inputs ` freetype `, ` fontconfig `
+ - ` soup3-sys `: native inputs ` pkg-config `, inputs ` libsoup_3 `
+ - ` thrussh-libsodium `: native inputs ` pkg-config `, inputs ` libsodium `
+ - ` tonic-reflection `: native inputs ` protobuf `
+ - ` webkit2gtk-sys `: native inputs ` pkg-config `, inputs ` webkitgtk_4_1 `
+ - ` xcb `: inputs ` python3 `
+ - ` zstd-sys `: native inputs ` pkg-config `, inputs ` zstd `
 
 *Type:*
 attribute set of (null or module)

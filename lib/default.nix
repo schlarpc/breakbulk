@@ -399,7 +399,7 @@ let
     modules = import ./modules;
     # imports = [ breakbulk.lib.flakeModule ]; in a flake-parts flake.
     flakeModule = import ./modules/flake-parts.nix { inherit mkRepository; };
-    sysDefaults = import ./sys-defaults.nix { inherit lib; };
+    sysDefaults = (import ./sys-defaults.nix { inherit lib; }).modules;
     sysDefaultsDependents = import ./sys-defaults-dependents.nix { inherit lib; };
     inherit versionReq packageSettings;
 

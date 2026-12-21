@@ -3,10 +3,13 @@
 # pkgs/build-support/rust/default-crate-overrides.nix (nixpkgs p7yx739q,
 # the flake's pinned nixos-unstable). Only what breakbulk can express is
 # copied: `nativeBuildInputs` -> nativeInputs, `buildInputs` -> inputs,
-# derivation env -> env. By crate name; each value is the
-# `sysDefaults.packages.<name>` module, whose `package` argument is the
-# lockfile entry (`{ name, version, ... }`). lib/modules/top.nix defines
-# them at `mkDefault` priority.
+# derivation env -> env. By crate name, as data rather than modules, so
+# that the option's description lists what each entry sets: packages by
+# their attribute path in the package set of the unit's platform (as
+# `nativeInputs`'s and `inputs`'s `p`), and `versions."<req>"` for
+# settings of the locked versions a Cargo version requirement matches.
+# `modules` are the `sysDefaults.packages.<name>` modules made from them,
+# which lib/modules/top.nix defines at `mkDefault` priority.
 #
 # Left out, because they are not per-package inputs or env in breakbulk:
 #  - `extraLinkFlags = [ "-L${zlib.out}/lib" ]` (cairo-sys-rs, libz-sys,
@@ -61,245 +64,302 @@
 # that works without more tools (configure, autotools).
 { lib }:
 let
-  pc = p: [ p.pkg-config ];
-in
-{
-  alsa-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.alsa-lib ];
-  };
-  aws-lc-sys =
-    { package, ... }:
-    if lib.versionAtLeast package.version "0.42.0" then
-      { }
-    else
-      {
-        # nixpkgs: force the cmake backend.
-        nativeInputs = p: [ p.cmake ];
-        env.AWS_LC_SYS_CMAKE_BUILDER = "1";
-      };
-  cairo-rs.inputs = p: [ p.cairo ];
-  cairo-sys-rs = {
-    nativeInputs = pc;
-    inputs = p: [ p.cairo ];
-  };
-  capnp-rpc.nativeInputs = p: [ p.capnproto ];
-  cargo.inputs = p: [
-    p.openssl
-    p.zlib
-    p.curl
-  ];
-  libz-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.zlib ];
-  };
-  curl-sys = {
-    nativeInputs = pc;
-    inputs = p: [
-      p.zlib
-      p.curl
+  versionReq = import ./modules/version-req.nix { inherit lib; };
+  entries = {
+    alsa-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "alsa-lib" ];
+    };
+    # nixpkgs: force the cmake backend.
+    aws-lc-sys.versions."<0.42.0" = {
+      nativeInputs = [ "cmake" ];
+      env.AWS_LC_SYS_CMAKE_BUILDER = "1";
+    };
+    cairo-rs.inputs = [ "cairo" ];
+    cairo-sys-rs = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "cairo" ];
+    };
+    capnp-rpc.nativeInputs = [ "capnproto" ];
+    cargo.inputs = [
+      "openssl"
+      "zlib"
+      "curl"
     ];
-  };
-  dbus = {
-    nativeInputs = pc;
-    inputs = p: [ p.dbus ];
-  };
-  evdev-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.libevdev ];
-  };
-  expat-sys.nativeInputs = p: [ p.cmake ];
-  foundationdb-sys.inputs = p: [ p.foundationdb ];
-  foundationdb.inputs = p: [ p.foundationdb ];
-  freetype-sys =
-    { package, ... }:
+    libz-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "zlib" ];
+    };
+    curl-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [
+        "zlib"
+        "curl"
+      ];
+    };
+    dbus = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "dbus" ];
+    };
+    evdev-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "libevdev" ];
+    };
+    expat-sys.nativeInputs = [ "cmake" ];
+    foundationdb-sys.inputs = [ "foundationdb" ];
+    foundationdb.inputs = [ "foundationdb" ];
     # From 0.21 the build script requires freetype2 through pkg-config
     # unless the `bundled` feature is on. Before, it builds its bundled
     # copy (with cmake before 0.14) unless pkg-config finds freetype2, so
     # an input there would be the switch to the system library.
-    if lib.versionAtLeast package.version "0.21.0" then
+    freetype-sys.versions = {
+      ">=0.21.0" = {
+        nativeInputs = [ "pkg-config" ];
+        inputs = [ "freetype" ];
+      };
+      "<0.21.0".nativeInputs = [ "cmake" ];
+    };
+    fuser = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "fuse3" ];
+    };
+    glib-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "glib" ];
+    };
+    gobject-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "dbus-glib" ];
+    };
+    gio-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "dbus-glib" ];
+    };
+    gdk-pixbuf.inputs = [
+      "dbus-glib"
+      "gdk-pixbuf"
+    ];
+    gdk-pixbuf-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "gdk-pixbuf" ];
+    };
+    gdk-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "gtk3" ];
+    };
+    gdkx11-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "gtk3" ];
+    };
+    gtk-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "gtk3" ];
+    };
+    gtk4-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "gtk4" ];
+    };
+    gdk4-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "gtk4" ];
+    };
+    gsk4-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "gtk4" ];
+    };
+    libgit2-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [
+        "openssl"
+        "zlib"
+        "libgit2"
+      ];
+    };
+    libseat-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "seatd" ];
+    };
+    libsqlite3-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "sqlite" ];
+    };
+    libssh2-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [
+        "openssl"
+        "zlib"
+        "libssh2"
+      ];
+    };
+    libdbus-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "dbus" ];
+    };
+    libudev-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "udev" ];
+    };
+    graphene-sys = {
+      nativeInputs = [
+        "pkg-config"
+        "gobject-introspection"
+      ];
+      inputs = [ "graphene" ];
+    };
+    javascriptcore-rs-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "webkitgtk_4_1" ];
+    };
+    nettle-sys = {
+      # nixpkgs adds clang and LIBCLANG_PATH for bindgen. bindgen runs in
+      # the build-script run, which is on the side of the package it builds
+      # for, and rustPlatform.bindgenHook sets LIBCLANG_PATH plus the clang
+      # arguments bindgen needs to find the C headers.
+      nativeInputs = [
+        "pkg-config"
+        "rustPlatform.bindgenHook"
+      ];
+      inputs = [ "nettle" ];
+    };
+    openssl.inputs = [ "openssl" ];
+    openssl-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "openssl" ];
+    };
+    opentelemetry-proto.nativeInputs = [ "protobuf" ];
+    pam-sys.inputs = [ "linux-pam" ];
+    pango-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "pango" ];
+    };
+    pq-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "libpq" ];
+    };
+    prost-wkt-types.nativeInputs = [ "protobuf" ];
+    rdkafka-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "rdkafka" ];
+    };
+    rink.inputs = [ "gmp" ];
+    sequoia-openpgp.inputs = [ "gmp" ];
+    sequoia-openpgp-ffi.inputs = [ "gmp" ];
+    sequoia-ipc.inputs = [ "gmp" ];
+    sequoia-guide.inputs = [ "gmp" ];
+    pangocairo-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "pango" ];
+    };
+    sequoia-store = {
+      nativeInputs = [ "capnproto" ];
+      inputs = [
+        "sqlite"
+        "gmp"
+      ];
+    };
+    sequoia-sq.inputs = [
+      "sqlite"
+      "gmp"
+    ];
+    sequoia-tool = {
+      nativeInputs = [ "capnproto" ];
+      inputs = [
+        "sqlite"
+        "gmp"
+      ];
+    };
+    servo-fontconfig-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [
+        "freetype"
+        "fontconfig"
+      ];
+    };
+    soup3-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "libsoup_3" ];
+    };
+    thrussh-libsodium = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "libsodium" ];
+    };
+    tonic-reflection.nativeInputs = [ "protobuf" ];
+    webkit2gtk-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "webkitgtk_4_1" ];
+    };
+    xcb.inputs = [ "python3" ];
+    zstd-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "zstd" ];
+    };
+    atk-sys = {
+      nativeInputs = [ "pkg-config" ];
+      inputs = [ "atk" ];
+    };
+  };
+
+  # A package of the set by its attribute path, `rustPlatform.bindgenHook`.
+  fromSet = p: map (a: lib.getAttrFromPath (lib.splitString "." a) p);
+  settings =
+    name: e:
+    let
+      unknown = lib.subtractLists [ "nativeInputs" "inputs" "env" ] (lib.attrNames e);
+    in
+    if unknown != [ ] then
+      throw "sys-defaults.nix: ${name} has ${toString unknown}"
+    else
+      lib.optionalAttrs (e ? nativeInputs) { nativeInputs = p: fromSet p e.nativeInputs; }
+      // lib.optionalAttrs (e ? inputs) { inputs = p: fromSet p e.inputs; }
+      // lib.optionalAttrs (e ? env) { inherit (e) env; };
+  toModule =
+    name: e:
+    let
+      base = settings name (removeAttrs e [ "versions" ]);
+    in
+    if e ? versions then
+      { package, ... }:
       {
-        nativeInputs = pc;
-        inputs = p: [ p.freetype ];
+        imports = [
+          base
+        ]
+        ++ lib.concatLists (
+          lib.mapAttrsToList (
+            req: v:
+            if !versionReq.isReq req then
+              throw "sys-defaults.nix: ${name}: `${req}` is not a Cargo version requirement"
+            else
+              lib.optional (versionReq.matches req package.version) (settings name v)
+          ) e.versions
+        );
       }
     else
-      { nativeInputs = p: [ p.cmake ]; };
-  fuser = {
-    nativeInputs = pc;
-    inputs = p: [ p.fuse3 ];
-  };
-  glib-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.glib ];
-  };
-  gobject-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.dbus-glib ];
-  };
-  gio-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.dbus-glib ];
-  };
-  gdk-pixbuf.inputs = p: [
-    p.dbus-glib
-    p.gdk-pixbuf
-  ];
-  gdk-pixbuf-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.gdk-pixbuf ];
-  };
-  gdk-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.gtk3 ];
-  };
-  gdkx11-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.gtk3 ];
-  };
-  gtk-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.gtk3 ];
-  };
-  gtk4-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.gtk4 ];
-  };
-  gdk4-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.gtk4 ];
-  };
-  gsk4-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.gtk4 ];
-  };
-  libgit2-sys = {
-    nativeInputs = pc;
-    inputs = p: [
-      p.openssl
-      p.zlib
-      p.libgit2
-    ];
-  };
-  libseat-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.seatd ];
-  };
-  libsqlite3-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.sqlite ];
-  };
-  libssh2-sys = {
-    nativeInputs = pc;
-    inputs = p: [
-      p.openssl
-      p.zlib
-      p.libssh2
-    ];
-  };
-  libdbus-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.dbus ];
-  };
-  libudev-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.udev ];
-  };
-  graphene-sys = {
-    nativeInputs = p: [
-      p.pkg-config
-      p.gobject-introspection
-    ];
-    inputs = p: [ p.graphene ];
-  };
-  javascriptcore-rs-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.webkitgtk_4_1 ];
-  };
-  nettle-sys = {
-    # nixpkgs adds clang and LIBCLANG_PATH for bindgen. bindgen runs in
-    # the build-script run, which is on the side of the package it builds
-    # for, and rustPlatform.bindgenHook sets LIBCLANG_PATH plus the clang
-    # arguments bindgen needs to find the C headers.
-    nativeInputs = p: [
-      p.pkg-config
-      p.rustPlatform.bindgenHook
-    ];
-    inputs = p: [ p.nettle ];
-  };
-  openssl.inputs = p: [ p.openssl ];
-  openssl-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.openssl ];
-  };
-  opentelemetry-proto.nativeInputs = p: [ p.protobuf ];
-  pam-sys.inputs = p: [ p.linux-pam ];
-  pango-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.pango ];
-  };
-  pq-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.libpq ];
-  };
-  prost-wkt-types.nativeInputs = p: [ p.protobuf ];
-  rdkafka-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.rdkafka ];
-  };
-  rink.inputs = p: [ p.gmp ];
-  sequoia-openpgp.inputs = p: [ p.gmp ];
-  sequoia-openpgp-ffi.inputs = p: [ p.gmp ];
-  sequoia-ipc.inputs = p: [ p.gmp ];
-  sequoia-guide.inputs = p: [ p.gmp ];
-  pangocairo-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.pango ];
-  };
-  sequoia-store = {
-    nativeInputs = p: [ p.capnproto ];
-    inputs = p: [
-      p.sqlite
-      p.gmp
-    ];
-  };
-  sequoia-sq.inputs = p: [
-    p.sqlite
-    p.gmp
-  ];
-  sequoia-tool = {
-    nativeInputs = p: [ p.capnproto ];
-    inputs = p: [
-      p.sqlite
-      p.gmp
-    ];
-  };
-  servo-fontconfig-sys = {
-    nativeInputs = pc;
-    inputs = p: [
-      p.freetype
-      p.fontconfig
-    ];
-  };
-  soup3-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.libsoup_3 ];
-  };
-  thrussh-libsodium = {
-    nativeInputs = pc;
-    inputs = p: [ p.libsodium ];
-  };
-  tonic-reflection.nativeInputs = p: [ p.protobuf ];
-  webkit2gtk-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.webkitgtk_4_1 ];
-  };
-  xcb.inputs = p: [ p.python3 ];
-  zstd-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.zstd ];
-  };
-  atk-sys = {
-    nativeInputs = pc;
-    inputs = p: [ p.atk ];
-  };
+      base;
+
+  code = s: "`${s}`";
+  describeSettings =
+    e:
+    lib.concatStringsSep ", " (
+      lib.optional (e ? nativeInputs) "native inputs ${lib.concatMapStringsSep ", " code e.nativeInputs}"
+      ++ lib.optional (e ? inputs) "inputs ${lib.concatMapStringsSep ", " code e.inputs}"
+      ++ lib.mapAttrsToList (n: v: code "env.${n} = \"${v}\"") (e.env or { })
+    );
+  describe =
+    name: e:
+    let
+      base = removeAttrs e [ "versions" ];
+    in
+    "- `${name}`: "
+    + lib.concatStringsSep "; " (
+      lib.optional (base != { }) (describeSettings base)
+      ++ lib.mapAttrsToList (req: v: "for versions `${req}`, ${describeSettings v}") (e.versions or { })
+    );
+in
+{
+  inherit entries;
+  # `sysDefaults.packages.<name>` modules, whose `package` argument is the
+  # lockfile entry.
+  modules = lib.mapAttrs toModule entries;
+  # Markdown, a list item per entry, for the option's description.
+  description = lib.concatStringsSep "\n" (lib.mapAttrsToList describe entries);
 }

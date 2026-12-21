@@ -13,7 +13,8 @@ let
   inherit (lib) types mkOption;
   bt = import ./types.nix { inherit lib; };
   inherit (import ./package-settings.nix { inherit lib; }) settingsModule settingsFunction;
-  curated = import ../sys-defaults.nix { inherit lib; };
+  curatedSys = import ../sys-defaults.nix { inherit lib; };
+  curated = curatedSys.modules;
   curatedDependents = import ../sys-defaults-dependents.nix { inherit lib; };
   curatedHints = lib.importJSON ../build-script-hints.json;
   gates = import ../nix-features.nix { inherit lib; };
@@ -344,7 +345,15 @@ in
         The curated entries are defined at `mkDefault` priority, so a
         plain definition replaces one: `null` turns it off, a module
         replaces it, and `sysDefaults.packages = lib.mkForce { }` drops
-        them all. They are: ${lib.concatMapStringsSep ", " (n: "`${n}`") (lib.attrNames curated)}.
+        them all. They are listed below with what each sets
+        (lib/sys-defaults.nix). A package is named by its attribute in the
+        package set (`pkg-config` is `p.pkg-config`), and "for versions"
+        settings apply to the locked versions that Cargo version
+        requirement matches. No entry sets a variable that switches a
+        crate from its bundled C library to the system's; set one per
+        package to opt in.
+
+        ${curatedSys.description}
       '';
     };
 
