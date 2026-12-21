@@ -91,7 +91,7 @@ else
     multi-ws outside-reads own-view stamps missing-input test-only target-views named-paths nul-sources predict-sources sources
     view-hints pkgid-short snapshots target-toolchain-std target-toolchain-own
     post-link product-meta source-paths trim-paths trim-paths-cc variants
-    variants-coverage variants-driver cargo-config benches stdpaths git-multi-workspace git-revisions
+    variants-coverage variants-driver cargo-config benches stdpaths git-multi-workspace git-revisions patch-unused
     build-std build-std-deps same-triple static-musl static-glibc
     static-pkgconfig cross-lto cross-lto-off uefi sys-native-aarch64 cross-doctests-aarch64
     static-glibc-nonpie static-glibc-nonpie-nixpkgs linker-kind-mold

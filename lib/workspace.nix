@@ -286,14 +286,16 @@ let
   planningSystem = planningPkgs.stdenv.buildPlatform.system;
 
   fetch = mkFetch pkgs fetchArgs;
-  entries = lockfile.read (root + "/${util.joinRel wsDir "Cargo.lock"}");
+  lockPath = root + "/${util.joinRel wsDir "Cargo.lock"}";
+  entries = lockfile.read lockPath;
+  unusedPatches = lockfile.readUnusedPatches lockPath;
   vendored =
     if vendor != null then
       vendor
     else
       mkVendor planningPkgs {
         fetch = mkFetch planningPkgs fetchArgs;
-        inherit entries;
+        inherit entries unusedPatches;
       };
   skel = skeleton.mkSkeleton planningPkgs { inherit root wsDir; };
 
@@ -589,7 +591,8 @@ let
       # Built and run on the units' system, as the units that take it.
       cargo = mkMetadataCargo pkgs {
         skeleton = skeleton.mkSkeleton pkgs { inherit root wsDir; };
-        vendor = if unitVendor != null then unitVendor else mkVendor pkgs { inherit fetch entries; };
+        vendor =
+          if unitVendor != null then unitVendor else mkVendor pkgs { inherit fetch entries unusedPatches; };
         inherit wsDir;
         inherit (toolchain) cargo rustc;
       };

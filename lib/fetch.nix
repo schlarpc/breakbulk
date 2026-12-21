@@ -143,7 +143,11 @@ let
       r = registryFor e;
       fetch = r.fetch or (p: p.fetchurl);
     in
-    if e.checksum == null then
+    if e.checksum == null && (e.unusedPatch or false) then
+      throw ''
+        breakbulk: Cargo.lock's [[patch.unused]] entry ${e.name} ${e.version} from ${e.source} cannot be fetched: Cargo.lock has no checksum for an unused patch, so its download cannot be pinned.
+        Cargo still loads every [patch] entry, also one nothing uses, so planning needs it. Either remove the [patch] entry for ${e.name} from Cargo.toml and its [[patch.unused]] table from Cargo.lock, or supply the crate with `crateSources`.''
+    else if e.checksum == null then
       throw "breakbulk: ${e.id} has no checksum in Cargo.lock"
     else
       fetch pkgs {

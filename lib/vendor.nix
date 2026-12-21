@@ -57,15 +57,21 @@ let
 in
 {
   # `fetch` is an instance of fetch.nix; `entries` the lockfile entries of
-  # one workspace (lockfile.read).
+  # one workspace (lockfile.read), `unusedPatches` its `[[patch.unused]]`
+  # entries (lockfile.readUnusedPatches).
   mkVendor =
     {
       fetch,
       entries,
+      unusedPatches ? [ ],
       name ? "breakbulk-vendor",
     }:
     let
-      remote = lockfile.remoteEntries entries;
+      # An unused patch of one source can be a locked package of another
+      # (a git crate both depended on and patched in for crates.io), and
+      # one directory entry serves both.
+      ids = lib.genAttrs (map (e: e.id) entries) (_: true);
+      remote = lockfile.remoteEntries (entries ++ lib.filter (e: !(ids ? ${e.id})) unusedPatches);
 
       sourceDirName = e: util.shortHash e.parsed.id;
       crateDirName = e: "${e.name}-${e.version}";

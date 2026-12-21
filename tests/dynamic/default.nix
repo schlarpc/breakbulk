@@ -463,6 +463,7 @@ let
       ];
     };
     git-revisions = (import ../git-revisions testArgs).repos.repository;
+    patch-unused = (import ../patch-unused testArgs).repos.repository;
     # A rustflag and an env value naming a path in a `builtins.fetchGit`
     # tree, as tests/lazy-strings sets them.
     lazy-strings = (import ../lazy-strings testArgs).repo;

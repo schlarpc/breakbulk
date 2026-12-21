@@ -1,0 +1,22 @@
+[package]
+name = "consumer"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+a = { git = "file:///build/gitdep", branch = "main" }
+
+# Nothing depends on these, so Cargo.lock lists them as [[patch.unused]].
+[patch.crates-io]
+# A crate of a git source the workspace uses.
+unused = { git = "file:///build/gitdep", branch = "main" }
+# A path crate.
+localp = { path = "localp" }
+
+[patch."file:///build/elsewhere"]
+# A crate of a git source the workspace uses nothing else from.
+unused = { git = "file:///build/gitdep", rev = "9e677957af16300fffc24f5e4d012bddec4af158" }
+# A crates.io crate.
+r = "1.0.0"

@@ -250,21 +250,25 @@ let
   # --- lockfiles -------------------------------------------------------------
 
   wsDirOf = ws: util.normalizeRel ws.path;
-  lockOf =
+  lockPathOf =
     wsName: ws:
     let
       p = root + "/${util.joinRel (wsDirOf ws) "Cargo.lock"}";
     in
     if builtins.pathExists p then
-      lockfile.read p
+      p
     else
       throw "breakbulk: workspaces.${wsName}: ${util.joinRel (wsDirOf ws) "Cargo.lock"} does not exist; run `cargo generate-lockfile` and commit it";
-  locks = lib.mapAttrs lockOf cfg.workspaces;
+  locks = lib.mapAttrs (wsName: ws: lockfile.read (lockPathOf wsName ws)) cfg.workspaces;
+  unusedPatches = lib.mapAttrs (
+    wsName: ws: lockfile.readUnusedPatches (lockPathOf wsName ws)
+  ) cfg.workspaces;
   vendors = lib.mapAttrs (
     wsName: _:
     mkVendor pkgs {
       inherit fetch;
       entries = locks.${wsName};
+      unusedPatches = unusedPatches.${wsName};
     }
   ) cfg.workspaces;
   planningFetch = mkFetch planningPkgs fetchArgs;
@@ -273,6 +277,7 @@ let
     mkVendor planningPkgs {
       fetch = planningFetch;
       entries = locks.${wsName};
+      unusedPatches = unusedPatches.${wsName};
     }
   ) cfg.workspaces;
   allEntries = lib.concatLists (lib.attrValues locks);

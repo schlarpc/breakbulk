@@ -80,6 +80,28 @@ git dependency in `Cargo.lock`. Use `[patch]` when Cargo outside Nix
 should use the change too, and `crateSources` for a change that only the
 Nix build needs, such as a fix for the sandbox.
 
+### A `[patch]` entry nothing uses
+
+Cargo loads every `[patch]` entry from its source, also one that nothing
+depends on, and fails if the source lacks the crate. `Cargo.lock` lists
+such entries as `[[patch.unused]]`, and breakbulk vendors them as it
+vendors the locked packages: a git or path patch needs nothing from you.
+
+A registry crate is different: `Cargo.lock` has no checksum for an unused
+patch, so breakbulk cannot pin its download, and evaluation fails naming
+the entry. Either remove the `[patch]` entry from `Cargo.toml` and its
+`[[patch.unused]]` table from `Cargo.lock`, or supply the crate here:
+
+```nix
+{
+  crateSources = [
+    (entry: if entry.name == "foo" && entry.version == "1.2.3" then { path = ./vendor/foo; } else null)
+  ];
+}
+```
+
+Cargo only reads the crate's manifest: nothing builds it.
+
 ## See also
 
 - [Fetching and source views](../explanation/internals/sources.md)

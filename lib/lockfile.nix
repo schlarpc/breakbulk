@@ -150,6 +150,28 @@ rec {
       }
     ) (toml.package or [ ]);
 
+  # The `[[patch.unused]]` entries of one lockfile, as entries with
+  # `unusedPatch = true`: `[patch]` crates nothing depends on. Cargo still
+  # loads every `[patch]` entry from its source (cargo
+  # src/workspace/registry.rs, `PackageRegistry::patch`), so a replaced source
+  # must hold them too. Cargo writes them with name, version and source
+  # only (cargo src/resolver/encode.rs, `TomlLockfilePatch`).
+  readUnusedPatches = path: unusedPatchesFromLockText (readFile path);
+
+  unusedPatchesFromLockText =
+    text:
+    map (
+      p:
+      mkEntry {
+        inherit (p) name version;
+        source = p.source or null;
+        checksum = p.checksum or null;
+      }
+      // {
+        unusedPatch = true;
+      }
+    ) ((fromTOML text).patch.unused or [ ]);
+
   mkEntry =
     {
       name,

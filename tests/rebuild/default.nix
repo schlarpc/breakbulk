@@ -158,6 +158,7 @@ let
     own-view = [ repository.repos.ownView ];
     package-named-build = [ dynamic.repos.package-named-build ];
     package-unification = [ products.repos.packageUnificationRepo ];
+    patch-unused = [ (import ../patch-unused args).repos.repository ];
     castaway-variants = [ products.repos.castawayVariantsRepo ];
     pkgid-short = [
       (plainAt "app" "pkgid-short" [

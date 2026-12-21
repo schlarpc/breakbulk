@@ -539,6 +539,20 @@
                 "lockfiles"
               ]
           )
+          # [patch] entries nothing uses ([[patch.unused]]): vendored, so
+          # planning and a Cargo given the vendor directory resolve them.
+          // nixpkgs.lib.mapAttrs' (n: v: nixpkgs.lib.nameValuePair "patch-unused-${n}" v) (
+            builtins.removeAttrs
+              (import ./tests/patch-unused {
+                inherit pkgs;
+                breakbulk = self.lib;
+              })
+              [
+                "repos"
+                "repo"
+                "lockfile"
+              ]
+          )
           # One git source, crates from two inheriting workspaces: argv
           # and CARGO_PKG_* against real Cargo over a local repository;
           # the same source through builtins.fetchGit (lazy trees).

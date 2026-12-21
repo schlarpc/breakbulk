@@ -296,8 +296,9 @@ nix run .#default/x86_64-unknown-linux-gnu/app/test/e2e -- --nocapture
 ### `vendor`
 
 `workspaces.<ws>.vendor` holds every dependency in the workspace's
-`Cargo.lock` that is not a path dependency, unpacked, one directory per
-source. It is the directory the planner uses. Use it for
+`Cargo.lock` that is not a path dependency, and every `[patch]` crate
+nothing uses (`[[patch.unused]]`, which Cargo loads all the same),
+unpacked, one directory per source. It is the directory the planner uses. Use it for
 anything that runs Cargo in a derivation, offline, against the locked
 dependencies: a build script or a test that runs Cargo
 ([A build script runs Cargo](../how-to/nested-cargo.md)), or your own
