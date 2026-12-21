@@ -348,3 +348,37 @@ repository. A read of anything else fails so; add what the test reads
 with `test.runSources`
 ([Data that only test runs read](#data-that-only-test-runs-read)), or
 with `test.sourceScope` when the test compile reads it too.
+
+### A source file that Nix cannot read
+
+To find the paths a package's `.rs` files name with a literal string
+(`include_str!("…")`, `#[path = "…"]`), breakbulk reads each file when
+Nix evaluates. Rust allows a raw NUL byte in a char or string literal
+(the byte itself, not the escape `\0`), but a Nix string cannot hold
+one. Evaluation then stops, and no setting of the views catches the
+error. The message names the file and what to set:
+
+```text
+… breakbulk: while reading `crates/io/src/svg/tests.rs` for the literal paths of package `io` (`references`, which `sources.namedPaths` uses); if Nix cannot read it (a NUL byte in a char or string literal), add `"src/svg/tests.rs"` to `packages.io.unscannedSources`
+
+error: the contents of the file '…/crates/io/src/svg/tests.rs' cannot be represented as a Nix string
+```
+
+List the file, or a directory of such files:
+
+```nix
+packages.io.unscannedSources = [ "src/svg/tests.rs" ];
+```
+
+breakbulk then does not read that file. Every other file of the
+package still has its named paths put back. A path that only the
+listed file names is not put back in a view that an earlier step left
+it out of, such as `tests/` for the library. Source prediction reads
+the files itself, so a predicted view holds what they include. Without
+prediction, add such a path to `extraSources` or `test.sourceScope`. A
+missing path gets the usual hint
+([When a unit misses a file](#when-a-unit-misses-a-file)).
+
+`[ "." ]` lists every file of the package. Removing the step
+(`packages.io.sources.namedPaths = null`) also stops the reads, unless
+a `sources` step of your own reads `references`.
