@@ -216,6 +216,22 @@ All checks and test runs, flattened for a flake's `checks.<system>`:
 | the same for a target's own toolchain ([`targets.<triple>.toolchain`](options/targets.md#targetsnametoolchain)) | `<ws>/<triple>/planning-toolchain` | |
 | your own | `<name>` of [`checks`](options/repository.md#checks) | |
 
+A product check is named by its key in the product's check set
+([`targets.<triple>.checks`](options/targets.md#targetsnamechecks),
+[`packages.<name>.checks`](options/packages.md#packagesnamechecks)).
+Every product has two
+([Stage helpers](stage-helpers.md#checks)):
+
+| Check | Fails when |
+|---|---|
+| `noSourceReferences` | the product's runtime closure holds a source view, a crate's source or the Rust toolchain (left out when the variant's `sourcePaths` is `"keep"`); [Source paths](../explanation/products.md#source-paths-and-debug-information) |
+| `buildScriptFiles` | a build script placed files next to the binaries (in Cargo's `target/<profile>`) that the product does not include; passes when no build script placed any |
+
+The `linuxPortable` preset adds `portableLibraries` (a binary needs a
+shared library besides glibc's, GCC's runtime and `systemLibraries`)
+and `portableNoStorePaths` (a file names a Nix store path). `null`
+removes a check.
+
 Each variant's
 [`checks`](options/workspaces.md#workspacesnamevariantsnamechecksproducts)
 record says which of its outputs are in: `products` (products and

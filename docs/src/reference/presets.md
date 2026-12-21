@@ -87,7 +87,7 @@ for `wasm32-wasip1`).
 | `linux` | `crossLanguageLto`: LTO across Rust and C; clang and lld from rustc's LLVM, C compiled to bitcode (`-flto=thin`) |
 | `linuxStatic` (glibc) | `staticLibDirs`: directories of static archives to link, `relocationModel`: `"static"` for a non-PIE executable (default: static-pie, rustc's own) |
 | `linuxPortable` | `glibc` (default `"2.17"`), `systemLibraries`: sonames a product may load besides glibc's (`[ "libGL.so.1" ]`), `overlays`: nixpkgs overlays for the package set that builds library inputs against that glibc |
-| `windows` (MSVC) | `sdk`: the CRT and Windows SDK from `breakbulk.lib.xwinSdk` (required), `crtStatic` (default `false`), `extraSdks` |
+| `windows` (MSVC) | `sdk`: the CRT and Windows SDK from `breakbulk.lib.xwinSdk` (required), `crtStatic` (default `false`), `extraSdks`: more SDKs, such as the Windows Driver Kit, a list of `{ includeDirs = [ … ]; libDirs = [ … ]; }` (default `[ ]`) |
 | `windows` (MinGW) | `crtStatic` (default `true`) |
 | `darwin` | `sdk`: the macOS SDK, a package or a version for `breakbulk.lib.appleSdk` (required on Linux), `sdkVersion`: its version when the package has no `version`, `deploymentTarget`: the oldest macOS to run on, as `MACOSX_DEPLOYMENT_TARGET` for rustc and C build systems (default: rustc's, read at build time: `11.0` on arm64, `10.12` on x86\_64), `nativeBuilder`: run tests on a Mac builder |
 | `android` | `ndk`: the Android NDK, a package or a version for `breakbulk.lib.androidNdk` (required), `ndkVersion`: its version when the package has no `version`, `apiLevel`: the oldest Android API level to run on (default: the NDK's oldest, 21 for NDK 26 and later), `adb`: the package whose `bin/adb` the test runner uses (default: nixpkgs' `android-tools`) |
@@ -101,6 +101,24 @@ is unfree too and which breakbulk never fetches on its own on Linux
 ([macOS](../how-to/targets.md#macos)). So is the Android NDK, which the
 `android` preset needs ([Android](../how-to/targets.md#android)). [Targets and
 toolchains](../explanation/targets.md) explains what each preset sets up.
+
+An `extraSdks` entry has the form of `sdk`
+([An SDK you already have](../how-to/targets.md#an-sdk-you-already-have)),
+except that `libDirs` is one list, for the target's architecture, not
+an attribute set by architecture. Its `includeDirs` follow the SDK's in
+the include paths of the C compiler, bindgen and the resource compiler
+and in `INCLUDE`. Its `libDirs` follow the SDK's in rustc's
+`-Lnative=` flags and in `LIB`. Either may be left out:
+
+```nix
+breakbulk.lib.presets.windows {
+  sdk = breakbulk.lib.xwinSdk { … };
+  extraSdks = [{
+    includeDirs = [ "${wdk}/include" ];  # a driver kit you unpacked
+    libDirs = [ "${wdk}/lib/x86_64" ];
+  }];
+}
+```
 
 ## Linkers
 
@@ -386,6 +404,14 @@ source (`#![warn(clippy::cargo)]`) or through rustflags.
 `target.<triple>.variants.<name>.check` builds every unit and is in
 `repo.checks`.
 
+The preset sets no profile, so the variant checks in its
+[`profile`](options/workspaces.md#workspacesnamevariantsnameprofile):
+`release`, unless `variantDefaults` set another. Its test targets use
+the same profile, as a check variant's test plan does. `cargo clippy`
+checks in `dev`. The profile changes what clippy sees where code depends on
+`debug_assertions` or on the profile's settings; with
+`variant.profile = "dev"` it lints what `cargo clippy` lints:
+
 ```nix
 workspaces.main.imports = [
   (breakbulk.lib.variants.clippy {
@@ -394,6 +420,14 @@ workspaces.main.imports = [
   })
 ];
 ```
+
+A member that is also a build-dependency is linted twice, once for the
+target and once for the build machine, and the build machine's copy
+gets none of the project's rustflags. A lint that passes under
+`cargo clippy` can fail there; see [Cargo with
+`--target`](../explanation/trade-offs.md#cargo-with---target) and [A
+clippy check fails where `cargo clippy`
+passes](../how-to/ci.md#a-clippy-check-fails-where-cargo-clippy-passes).
 
 ### Coverage
 

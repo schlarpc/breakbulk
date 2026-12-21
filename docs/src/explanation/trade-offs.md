@@ -99,6 +99,16 @@ them as nixpkgs' `buildRustPackage` does. Edit-compile loops belong in the
 - **Slow first evaluation in IFD mode.** Planning needs every crate, so the
   first evaluation of a large workspace takes minutes
   ([#19](https://github.com/schlarpc/breakbulk/issues/19)).
+- **Re-planning after a manifest edit.** Any edit to a `Cargo.toml` or
+  `Cargo.lock`, a comment too, plans the workspace again: the skeleton,
+  the Cargo traces of each plan, `units.json` and source prediction run
+  again before any unit can build. In two field trials, with 780 and 580
+  locked crates, a comment in a member's `Cargo.toml` cost about 100 and
+  110 seconds of planning, before the build found that its product's
+  units had not changed
+  ([#196](https://github.com/schlarpc/breakbulk/issues/196),
+  [#197](https://github.com/schlarpc/breakbulk/issues/197)). A source edit
+  does not re-plan.
 - **A cross Linux target may build its own cross gcc.** A cross `-gnu`
   or `-musl` triple gets `presets.linux` or `presets.linuxStatic` by
   default, which link through nixpkgs' cross toolchain for that triple.

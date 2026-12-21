@@ -55,6 +55,27 @@ whether Nix must allow content-addressed derivations.
 On a cache without realisations this degrades gracefully: units are still
 substituted; stages and test runs re-run.
 
+### Without `ca-derivations`
+
+The Nix daemon decides whether `ca-derivations` is allowed, from its own
+`experimental-features`. An untrusted user of a shared daemon cannot
+turn it on, and with `ca = true` the build then fails. Leave `ca` off,
+as it is by default in IFD mode. A test run then runs again whenever its
+test binary's derivation changes, also when the binary comes out the
+same. What remains is to keep edits from reaching the test binaries:
+
+- Put files that tests read only while they run in
+  [`test.runSources`](../reference/options/packages.md#packagesnametestrunsources),
+  not in `test.sourceScope`. An edit to them re-runs those tests and
+  rebuilds no test binary.
+- Turn on
+  [`predictSources.testCompiles`](../reference/options/packages.md#packagesnamepredictsourcestestcompiles)
+  where the tests allow it, so that a test compile sees only the files
+  it reads, and list what the runs read in
+  [`test.runFiles`](../reference/options/packages.md#packagesnametestrunfiles).
+  An edit to any other file of the package, such as its README, then
+  changes neither the test binary nor the run, and re-runs no test.
+
 ## Where cutoff fires
 
 | Change | Cutoff? |

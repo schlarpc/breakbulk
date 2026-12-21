@@ -259,7 +259,9 @@ build machine's triple. Other targets are under
 - **A `Cargo.toml` edit plans the workspace again.** Planning runs Cargo
   over the manifests and the lockfile, and a source edit does not re-plan.
   crane rebuilds the dependencies after such an edit; breakbulk rebuilds
-  only the units whose commands changed.
+  only the units whose commands changed. Planning a large workspace
+  again can take a minute or two
+  ([Costs](../explanation/trade-offs.md#costs)).
 - **The first evaluation builds the plans.** In IFD mode, evaluation
   waits for each workspace's plan, which needs its crates' sources, so
   the first evaluation of a large workspace takes minutes. Later ones

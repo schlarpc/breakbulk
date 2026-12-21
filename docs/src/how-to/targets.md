@@ -66,6 +66,17 @@ too.
 To keep one toolchain for your own machine and give a target its
 standard library, see [A toolchain per target](#a-toolchain-per-target).
 
+rust-overlay has only the releases that were out when your lock file
+pinned it. When `rust-toolchain.toml` names a newer one,
+`fromRustupToolchainFile` fails with `Stable 1.100.0 is not available`
+(for that release). Update the input
+(`nix flake update rust-overlay`). If you cannot, and the project's
+`rust-version` allows it, build with nixpkgs' `rustc` and `cargo`,
+which are the default when `toolchain` is not set. Only rustup reads
+`rust-toolchain.toml`, so nothing else needs to change for your own
+machine; another target still needs a toolchain with its standard
+library.
+
 ## The targets
 
 [`workspaces.<ws>.targets`](../reference/options/workspaces.md#workspacesnametargets)
