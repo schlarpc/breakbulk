@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Dynamic-derivation mode against IFD mode, on Nix master in a private store.
+# Dynamic-derivation mode against IFD mode, on Nix 2.36 in a private store.
 #
 #   tests/dynamic/run.sh [fixture ...]        (default: every fixture but
 #                                             planning-system)
@@ -15,7 +15,8 @@
 # that everything upstream of the units (toolchains, crate sources, env
 # captures, plans, breakbulk's tools) is in the system store. Those paths,
 # and nothing downstream of a unit, are copied into a private chroot store.
-# Nix master (pinned below) then builds, in that store:
+# Nix 2.36 (the flake's nixpkgs' `nixVersions.nix_2_36`) then builds, in
+# that store:
 #
 #   1. the fixture in dynamic-derivation mode: the outer derivations write
 #      and build every unit, then products and test runs;
@@ -52,7 +53,7 @@
 #     a test run whose inputs' contents an edit leaves unchanged is not
 #     re-run (`cutoff` in default.nix).
 #
-# The system daemon's configuration and /etc/nix are not touched: Nix master
+# The system daemon's configuration and /etc/nix are not touched: Nix 2.36
 # runs as the calling user against `local?root=$WORK/store` with its own
 # nix.conf (NIX_CONF_DIR), no substituters, `sandbox = true`.
 #
@@ -61,19 +62,18 @@
 #               kept between runs, so later runs are incremental (a full
 #               run: ~20 min with a new WORK, ~5 min reused). Its store
 #               is read-only: `chmod -R u+w "$WORK"` before deleting it.
-#   NIX_MASTER  a Nix master build (its bin/nix); default: built from
-#               github:NixOS/nix at NIX_REV with the system Nix
-#   NIX_REV     default 94c011f5040d8c1b1e251b17b5c79ff370208663 (the
-#               commit spike B used, 2026-11-06)
+#   NIX_DYNAMIC a Nix with builder-rpc-v0 (its out path, with bin/nix);
+#               default: `nix` in tests/dynamic, the flake's nixpkgs'
+#               nixVersions.nix_2_36. A Nix master build works too:
+#               $(nix build --print-out-paths github:NixOS/nix/<rev>#nix-cli)
 #   REPO        the breakbulk checkout (default: this script's ../..)
-#   JOBS        max-jobs for Nix master (default: nproc, the CPUs this
+#   JOBS        max-jobs for NIX_DYNAMIC (default: nproc, the CPUs this
 #               process may use; cores 4)
 set -euo pipefail
 
 here=$(dirname "$(readlink -f "$0")")
 REPO=${REPO:-$(readlink -f "$here/../..")}
 WORK=${WORK:-${TMPDIR:-/tmp}/breakbulk-dynamic}
-NIX_REV=${NIX_REV:-94c011f5040d8c1b1e251b17b5c79ff370208663}
 JOBS=${JOBS:-$(nproc)}
 if [ $# -gt 0 ]; then
   fixtures=("$@")
@@ -108,11 +108,10 @@ fail() {
 }
 
 mkdir -p "$WORK"
-if [ -z "${NIX_MASTER:-}" ]; then
-  say "building Nix master $NIX_REV with the system Nix"
-  NIX_MASTER=$(nix build --no-link --print-out-paths "github:NixOS/nix/$NIX_REV#nix-cli")
+if [ -z "${NIX_DYNAMIC:-}" ]; then
+  NIX_DYNAMIC=$(nix-build "$REPO/tests/dynamic" --no-out-link -A nix)
 fi
-"$NIX_MASTER/bin/nix" --version
+"$NIX_DYNAMIC/bin/nix" --version
 
 # --- the system side -------------------------------------------------------
 
@@ -121,8 +120,8 @@ sysbuild() { nix-build "$REPO/tests/dynamic" --no-out-link --arg mode '"ifd"' "$
 say "building the fixtures in IFD mode with the system Nix"
 copy=()
 copy+=("$(sysbuild -A prereqs.tools)")
-# The nixpkgs and rust-overlay the test expression imports, so that Nix
-# master need not download them.
+# The nixpkgs and rust-overlay the test expression imports, so that
+# NIX_DYNAMIC need not download them.
 for input in nixpkgs rust-overlay; do
   copy+=("$(nix-instantiate --eval --raw -E "
     let n = (builtins.fromJSON (builtins.readFile $REPO/flake.lock)).nodes.\"$input\".locked;
@@ -168,7 +167,7 @@ def taint(p):
     return tainted[p]
 import subprocess
 # `nix derivation show` leaves out the path of a fixed output; the store
-# knows it. Without them Nix master re-fetches every fixed output, and
+# knows it. Without them NIX_DYNAMIC re-fetches every fixed output, and
 # some (the Windows SDK) can no longer be fetched.
 unnamed = []
 for p, d in drvs.items():
@@ -207,13 +206,13 @@ EOF
 export NIX_CONF_DIR="$WORK/etc" NIX_USER_CONF_FILES="$WORK/etc/empty.conf" XDG_CACHE_HOME="$WORK/cache"
 unset NIX_REMOTE NIX_PATH
 STORE="local?root=$WORK/store"
-nixm() { "$NIX_MASTER/bin/nix" --store "$STORE" "$@"; }
+nixm() { "$NIX_DYNAMIC/bin/nix" --store "$STORE" "$@"; }
 
 mapfile -t copy < <(printf '%s\n' "${copy[@]}" | sort -u)
 say "copying ${#copy[@]} paths (and their closures) into $WORK/store"
-# The system Nix reads them; Nix master writes the private store. On stdin:
+# The system Nix reads them; NIX_DYNAMIC writes the private store. On stdin:
 # every fixture's paths together are too many for one command line.
-printf '%s\n' "${copy[@]}" | "$NIX_MASTER/bin/nix" copy --no-check-sigs --to "$STORE" --stdin
+printf '%s\n' "${copy[@]}" | "$NIX_DYNAMIC/bin/nix" copy --no-check-sigs --to "$STORE" --stdin
 
 mbuild() { nixm build -f "$REPO/tests/dynamic" --no-link --print-out-paths "$@"; }
 real() { printf '%s%s' "$WORK/store" "$1"; }
@@ -225,10 +224,10 @@ real() { printf '%s%s' "$WORK/store" "$1"; }
 # set's fixtures, for `--apply`.
 select="builtins.intersectAttrs { $(printf '"%s" = null; ' "${fixtures[@]}")}"
 mkdir -p "$WORK/batch"
-say "dynamic-derivation mode, every fixture (Nix master)"
+say "dynamic-derivation mode, every fixture (NIX_DYNAMIC)"
 dynBatch=$(mbuild --keep-going --argstr only "${fixtures[*]}" --arg mode '"dynamic"' -L batch)
 dynBatch=$(real "$dynBatch")
-say "IFD mode, every fixture (Nix master)"
+say "IFD mode, every fixture (NIX_DYNAMIC)"
 # With `ca`, as dynamic mode always is: a product that names another
 # product's path (an rpath, debug info) has the same bytes only when
 # that path is content-addressed in both modes.
@@ -506,7 +505,7 @@ names = {"caDerivations": "ca-derivations", "dynamicDerivations": "dynamic-deriv
 print("true" if r["importFromDerivation"] else "false", " ".join(n for k, n in names.items() if r[k]))
 ' "$record")
       say "$f: mode = $mode, ca = $ca: experimental-features = \"$features\", allow-import-from-derivation = $ifdAllowed"
-      if "$NIX_MASTER/bin/nix-build" --store "$STORE" "$REPO/tests/dynamic" --no-out-link \
+      if "$NIX_DYNAMIC/bin/nix-build" --store "$STORE" "$REPO/tests/dynamic" --no-out-link \
         --option experimental-features "$features" --option allow-import-from-derivation "$ifdAllowed" \
         --arg mode "\"$mode\"" --arg ca "$ca" -A "build.$f" >"$WORK/features.log" 2>&1; then
         echo "$f: builds with exactly $record" >&2
@@ -515,7 +514,7 @@ print("true" if r["importFromDerivation"] else "false", " ".join(n for k, n in n
         echo "FAIL: $f (mode = $mode, ca = $ca) needs more than $record" >&2
         status=1
       fi
-      if "$NIX_MASTER/bin/nix-instantiate" --store "$STORE" "$REPO/tests/dynamic" \
+      if "$NIX_DYNAMIC/bin/nix-instantiate" --store "$STORE" "$REPO/tests/dynamic" \
         --option experimental-features "$features" --option allow-import-from-derivation "$ifdAllowed" \
         --arg mode "\"$mode\"" --arg ca "$ca" -A "devShell.$f" >"$WORK/features.log" 2>&1; then
         echo "$f: its dev shell instantiates with exactly $record" >&2

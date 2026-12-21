@@ -125,9 +125,10 @@ them as nixpkgs' `buildRustPackage` does. Edit-compile loops belong in the
   build-script output lands, on several Cargo releases. Every such
   dependency is listed in [Cargo and rustc
   assumptions](../reference/assumptions.md).
-- **Nix features not yet in a stable release.** Dynamic-derivation mode
-  needs `builder-rpc-v0`, which is on Nix master only. IFD mode is the
-  default on stable Nix.
+- **Experimental Nix features.** Dynamic-derivation mode needs Nix 2.36
+  or later with the experimental `dynamic-derivations` and
+  `ca-derivations` features, for `builder-rpc-v0`. IFD mode is the
+  default everywhere else.
 - **Content addressing in Nix and caches.** Nix fetches all inputs of a
   content-addressed derivation before it can substitute it, and several
   cache servers store no realisations. So units are input-addressed, and

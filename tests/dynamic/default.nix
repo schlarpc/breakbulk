@@ -1,5 +1,5 @@
 # Dynamic-derivation mode against IFD mode, over the same fixtures.
-# Needs Nix 2.36 (master) with `dynamic-derivations` and `ca-derivations`;
+# Needs Nix 2.36 or later with `dynamic-derivations` and `ca-derivations`;
 # tests/dynamic/run.sh runs it in a private store and compares the modes
 # (`nix run .#test-dynamic`). This file only describes what to build.
 #
@@ -7,6 +7,7 @@
 #   ca = null | true | false   (null: `ca`'s default)
 #
 # Attributes:
+#   nix                      nixVersions.nix_2_36, the Nix run.sh runs
 #   repos.<fixture>          the mkRepository results: most are the
 #                            repositories of the IFD-mode tests
 #                            (tests/products, tests/repository,
@@ -1072,7 +1073,8 @@ let
             # The ELF stages' default binutils (lib/stage-helpers), every
             # output: the stages take `dev`. Only dynamic mode strips its
             # test binaries' copies out of their wrappers, so no IFD-mode
-            # closure holds it, and Nix master would build it from source.
+            # closure holds it, and the private store, which has no
+            # substituters, would build it from source.
             ++ pkgs.binutils-unwrapped-all-targets.all
           )
         )
@@ -1162,6 +1164,9 @@ let
   unitDrvsAll = lib.mapAttrs unitDrvs repos;
 in
 {
+  # The Nix run.sh builds both modes with (NIX_DYNAMIC): the first release
+  # with builder-rpc-v0.
+  nix = pkgs.nixVersions.nix_2_36;
   inherit
     repos
     prereqs

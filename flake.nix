@@ -147,9 +147,9 @@
       formatter = forAllSystems (pkgs: (treefmtFor pkgs).config.build.wrapper);
 
       # HEAVY and opt-in: dynamic-derivation mode against IFD mode, on
-      # Nix master (built from a pinned commit) in a private chroot store
-      # under $WORK (default $TMPDIR/breakbulk-dynamic). `nix flake check`
-      # cannot run it: stock Nix has no builder-rpc-v0.
+      # nixpkgs' Nix 2.36 in a private chroot store under $WORK (default
+      # $TMPDIR/breakbulk-dynamic). Not a flake check: it runs a second Nix
+      # against its own store, which a sandboxed build cannot.
       #   nix run .#test-dynamic -- [fixture ...]
       apps = forAllSystems (
         pkgs:
@@ -630,7 +630,7 @@
             }) [ "repo" ]
           )
           # Dynamic-derivation mode's outer-derivation builder compiles (its
-          # behaviour needs Nix master: `nix run .#test-dynamic`).
+          # behaviour needs Nix 2.36: `nix run .#test-dynamic`).
           // {
             breakbulk-drv = self.lib.dynamic.mkBreakbulkDrv pkgs;
           }
