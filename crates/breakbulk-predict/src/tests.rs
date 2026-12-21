@@ -44,7 +44,7 @@ fn reasons(f: &[Fallback]) -> Vec<&Reason> {
 /// The crate root `c/src/lib.rs` of package `c`.
 fn lib(files: &[(&str, &str)]) -> Prediction {
     let v = View::new(files);
-    predict_crate(v.path(), "c/src/lib.rs", "c", false)
+    predict_crate(v.path(), "c/src/lib.rs", "c", &CrateOptions::default())
 }
 
 #[test]
@@ -246,6 +246,59 @@ fn non_literal_include_falls_back() {
         reasons(&p.fallback),
         [&Reason::NonLiteralInclude("include_str".into())]
     );
+}
+
+#[test]
+fn include_under_a_variable_the_build_script_generates() {
+    use crate::view::{Kind, Outcome, ViewSpec, outcome};
+    let script = r#"
+        fn main() {
+            let out = std::env::var("OUT_DIR").unwrap();
+            println!("cargo:rustc-env=ISLE_DIR={out}");
+            println!("cargo::rustc-env=GEN={}/gen", out);
+            println!("cargo:rerun-if-changed=build.rs");
+        }
+    "#;
+    let lib = r#"
+        include!(concat!(env!("ISLE_DIR"), "/isle_x64.rs"));
+        const G: &str = include_str!(concat!(env!("GEN"), "/g.txt"));
+    "#;
+    let spec = |v: &View, build_script: Option<&str>| ViewSpec {
+        key: "src:c#lib/c".into(),
+        view: v.path().display().to_string(),
+        fallback: None,
+        package_dir: "c".into(),
+        kind: Kind::Crate,
+        test: false,
+        root: "c/src/lib.rs".into(),
+        keep: vec![],
+        build_script: build_script.map(Into::into),
+    };
+    let v = View::new(&[("c/build.rs", script), ("c/src/lib.rs", lib)]);
+    assert_eq!(
+        build_script_env(v.path(), "c/build.rs", "c"),
+        BTreeSet::from(["GEN".to_owned(), "ISLE_DIR".to_owned()])
+    );
+    assert!(
+        matches!(outcome(&spec(&v, Some("c/build.rs"))), Outcome::Files(f) if f.iter().collect::<Vec<_>>() == ["c/src/lib.rs"])
+    );
+    // Without the script, or with one that never names OUT_DIR, the
+    // variable may name anything.
+    assert!(matches!(
+        outcome(&spec(&v, None)),
+        Outcome::Fallback(r) if r.len() == 2
+    ));
+    let v = View::new(&[
+        (
+            "c/build.rs",
+            r#"fn main() { println!("cargo:rustc-env=ISLE_DIR=/x"); println!("cargo:rustc-env=GEN=/y"); }"#,
+        ),
+        ("c/src/lib.rs", lib),
+    ]);
+    assert!(matches!(
+        outcome(&spec(&v, Some("c/build.rs"))),
+        Outcome::Fallback(r) if r.len() == 2
+    ));
 }
 
 #[test]
@@ -500,6 +553,7 @@ fn predicted_view_keeps_predicted_and_kept_paths() {
         test: false,
         root: "c/src/lib.rs".into(),
         keep: vec!["c/data".into(), "c/src/link.rs".into(), "c/missing".into()],
+        build_script: None,
     };
     let Outcome::Files(files) = outcome(&spec) else {
         panic!("fell back")
@@ -540,6 +594,7 @@ fn predicted_view_falls_back() {
         test: false,
         root: "c/build.rs".into(),
         keep: vec![],
+        build_script: None,
     };
     assert!(matches!(outcome(&spec), Outcome::Fallback(r) if r.len() == 1));
 }
@@ -553,7 +608,7 @@ fn manifest_dir_outside_an_include_falls_back() {
         r#"macro_rules! d { () => { env!("CARGO_MANIFEST_DIR") } }"#,
     ] {
         let v = View::new(&[("c/src/lib.rs", src)]);
-        let p = predict_crate(v.path(), "c/src/lib.rs", "c", false);
+        let p = predict_crate(v.path(), "c/src/lib.rs", "c", &CrateOptions::default());
         assert_eq!(
             reasons(&p.fallback),
             [&Reason::ManifestDirInOutput],
@@ -568,7 +623,7 @@ fn manifest_dir_outside_an_include_falls_back() {
         ),
         ("c/d.txt", ""),
     ]);
-    let p = predict_crate(v.path(), "c/src/lib.rs", "c", false);
+    let p = predict_crate(v.path(), "c/src/lib.rs", "c", &CrateOptions::default());
     assert!(p.fallback.is_empty());
     assert!(p.files.contains("c/d.txt"));
 }
@@ -615,7 +670,7 @@ fn cfg_false_for_the_compile_is_not_read() {
             r#"#![cfg(test)] const D: &str = env!("CARGO_MANIFEST_DIR");"#,
         ),
     ]);
-    let p = predict_crate(v.path(), "c/src/lib.rs", "c", false);
+    let p = predict_crate(v.path(), "c/src/lib.rs", "c", &CrateOptions::default());
     assert!(p.fallback.is_empty(), "{:?}", p.fallback);
     assert_eq!(
         files(&p),
@@ -629,7 +684,15 @@ fn cfg_false_for_the_compile_is_not_read() {
         ]
     );
     // A test compile reads them, and not the `cfg(not(test))` include.
-    let p = predict_crate(v.path(), "c/src/lib.rs", "c", true);
+    let p = predict_crate(
+        v.path(),
+        "c/src/lib.rs",
+        "c",
+        &CrateOptions {
+            test: true,
+            ..Default::default()
+        },
+    );
     assert_eq!(
         reasons(&p.fallback),
         [&Reason::ManifestDirInOutput; 6],
@@ -672,6 +735,7 @@ fn explain_reports_paths_and_fallbacks() {
         test: false,
         root: root.into(),
         keep: vec!["c/missing".into(), "c/Cargo.toml".into()],
+        build_script: None,
     };
     let report = explain(&[
         spec(

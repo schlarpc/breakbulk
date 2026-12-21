@@ -1925,7 +1925,9 @@ in
   # library's compiles and what links them; one only its `#[cfg(test)]`
   # items include, only its test compile. A proc macro's read that
   # prediction does not see fails with a hint naming
-  # predictSources.keep, and the kept path builds.
+  # predictSources.keep, and the kept path builds. The library includes
+  # generated code through a variable its build script sets to an
+  # OUT_DIR path, which does not make it fall back.
   predict-sources =
     let
       changedBy =
@@ -2044,6 +2046,8 @@ in
       (
         specs.${runKey}.kind == "run"
         && specs."src:ps#lib/ps".keep == [ "ps/templates" ]
+        && specs."src:ps#lib/ps".buildScript == "ps/build.rs"
+        && !(specs.${runKey} ? buildScript)
         && !specs."src:ps#lib/ps".test
       )
       "predict-sources: specs ${

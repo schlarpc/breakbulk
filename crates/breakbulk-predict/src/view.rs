@@ -13,7 +13,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Fallback, predict_build_script_run, predict_crate};
+use crate::{CrateOptions, Fallback, build_script_env, predict_build_script_run, predict_crate};
 
 /// What a view predicts for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,6 +52,11 @@ pub struct ViewSpec {
     /// the curated keeps), relative to the repository root.
     #[serde(default)]
     pub keep: Vec<String>,
+    /// The package's build script, relative to the repository root, for a
+    /// compile: the variables it sets to a generated path
+    /// ([`build_script_env`]) are generated paths in an include too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_script: Option<String>,
 }
 
 /// What a predicted view holds.
@@ -69,7 +74,15 @@ pub fn outcome(spec: &ViewSpec) -> Outcome {
     let view = Path::new(&spec.view);
     let (mut files, fallback): (BTreeSet<String>, Vec<Fallback>) = match spec.kind {
         Kind::Crate => {
-            let p = predict_crate(view, &spec.root, &spec.package_dir, spec.test);
+            let opts = CrateOptions {
+                test: spec.test,
+                script_env: spec
+                    .build_script
+                    .as_ref()
+                    .map(|b| build_script_env(view, b, &spec.package_dir))
+                    .unwrap_or_default(),
+            };
+            let p = predict_crate(view, &spec.root, &spec.package_dir, &opts);
             (p.files, p.fallback)
         }
         Kind::Run => {

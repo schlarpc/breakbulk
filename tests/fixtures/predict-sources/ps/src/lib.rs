@@ -3,9 +3,10 @@ mod a;
 pub const DATA: &str = include_str!("data.txt");
 pub const PAGE: &str = reader::page!();
 pub const PROTO: &str = env!("PROTO");
+include!(concat!(env!("GEN_DIR"), "/gen.rs"));
 
 pub fn answer() -> u32 {
-    a::forty() + 2
+    a::forty() + 2 + GEN
 }
 
 // Read by the unit tests only: the library's other compiles do not see it.

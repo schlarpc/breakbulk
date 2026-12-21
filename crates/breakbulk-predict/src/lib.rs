@@ -136,16 +136,56 @@ impl fmt::Display for Fallback {
     }
 }
 
+/// What a crate's prediction knows besides its sources.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct CrateOptions {
+    /// Whether the compile sets `cfg(test)` (`rustc --test`).
+    pub test: bool,
+    /// Variables the package's build script sets for the compile
+    /// (`rustc-env`) to a generated path ([`build_script_env`]): an
+    /// include under one reads nothing from the view, as under `OUT_DIR`.
+    pub script_env: BTreeSet<String>,
+}
+
 /// The files rustc reads for the crate root `crate_root`, in the view at
 /// `view`. `crate_root` and `manifest_dir` (the package directory, for
-/// `CARGO_MANIFEST_DIR`) are relative to the view root. `test`: whether
-/// the compile sets `cfg(test)` (`rustc --test`).
-pub fn predict_crate(view: &Path, crate_root: &str, manifest_dir: &str, test: bool) -> Prediction {
-    let w = walk(view, crate_root, manifest_dir, test);
+/// `CARGO_MANIFEST_DIR`) are relative to the view root.
+pub fn predict_crate(
+    view: &Path,
+    crate_root: &str,
+    manifest_dir: &str,
+    opts: &CrateOptions,
+) -> Prediction {
+    let w = walk(view, crate_root, manifest_dir, opts);
     Prediction {
         files: w.files,
         fallback: w.fallback,
     }
+}
+
+/// The variables a build script sets for its package's compiles with a
+/// literal `rustc-env=NAME=` directive, when the script also names
+/// `OUT_DIR`: taken to be paths under it, which is what a script that
+/// generates code and names the place in a variable sets (cranelift's
+/// `ISLE_DIR`). A script that points one into the package makes an
+/// include under it a miss, which fails naming the file.
+pub fn build_script_env(view: &Path, build_script: &str, manifest_dir: &str) -> BTreeSet<String> {
+    let w = walk(view, build_script, manifest_dir, &CrateOptions::default());
+    if !w.literals.iter().any(|(_, v)| v.contains("OUT_DIR")) {
+        return BTreeSet::new();
+    }
+    w.literals
+        .iter()
+        .flat_map(|(_, v)| v.lines())
+        .filter_map(|line| {
+            let line = line.trim();
+            let d = line
+                .strip_prefix("cargo::")
+                .or_else(|| line.strip_prefix("cargo:"))?;
+            let (name, _) = d.strip_prefix("rustc-env=")?.split_once('=')?;
+            (!name.is_empty() && !name.contains(['{', '}'])).then(|| name.to_owned())
+        })
+        .collect()
 }
 
 /// The paths a build script's run declares: the literal `rerun-if-changed`
@@ -157,7 +197,7 @@ pub fn predict_build_script_run(
     build_script: &str,
     manifest_dir: &str,
 ) -> RunPrediction {
-    let mut w = walk(view, build_script, manifest_dir, false);
+    let mut w = walk(view, build_script, manifest_dir, &CrateOptions::default());
     let mut out = RunPrediction {
         declared: BTreeSet::new(),
         fallback: std::mem::take(&mut w.fallback),
@@ -211,6 +251,7 @@ struct Walk<'a> {
     manifest_dir: String,
     /// Whether the compile sets `cfg(test)`.
     test: bool,
+    script_env: BTreeSet<String>,
     files: BTreeSet<String>,
     fallback: Vec<Fallback>,
     /// Every string literal, with its file: in the syntax tree and in
@@ -226,11 +267,12 @@ struct Walk<'a> {
     seen: HashSet<(String, Module)>,
 }
 
-fn walk<'a>(view: &'a Path, crate_root: &str, manifest_dir: &str, test: bool) -> Walk<'a> {
+fn walk<'a>(view: &'a Path, crate_root: &str, manifest_dir: &str, opts: &CrateOptions) -> Walk<'a> {
     let mut w = Walk {
         view,
         manifest_dir: normalize(manifest_dir).unwrap_or_default(),
-        test,
+        test: opts.test,
+        script_env: opts.script_env.clone(),
         files: BTreeSet::new(),
         fallback: Vec::new(),
         literals: Vec::new(),
@@ -582,7 +624,7 @@ impl FileVisitor<'_, '_> {
             Ok(p) if p.len() == 1 => p.into_iter().next(),
             _ => None,
         };
-        let path = match arg.as_ref().map(include_path) {
+        let path = match arg.as_ref().map(|a| include_path(a, &self.w.script_env)) {
             Some(IncludePath::Relative(p)) => join(&self.dir, &p),
             Some(IncludePath::Manifest(p)) => join(&self.w.manifest_dir, p.trim_start_matches('/')),
             // Generated or absolute: outside every view.
@@ -984,12 +1026,13 @@ enum IncludePath {
     Relative(String),
     /// Under `CARGO_MANIFEST_DIR`.
     Manifest(String),
-    /// Under `OUT_DIR` (generated), or absolute: in no view.
+    /// Under `OUT_DIR` or a variable the build script sets (generated),
+    /// or absolute: in no view.
     Outside,
     Unknown,
 }
 
-fn include_path(e: &Expr) -> IncludePath {
+fn include_path(e: &Expr, script_env: &BTreeSet<String>) -> IncludePath {
     if let Some(s) = lit_str(e) {
         return if s.starts_with('/') {
             IncludePath::Outside
@@ -1007,8 +1050,8 @@ fn include_path(e: &Expr) -> IncludePath {
     };
     let args: Vec<Expr> = args.into_iter().collect();
     match name.as_deref() {
-        Some("env") => match args.first().and_then(lit_str).as_deref() {
-            Some("OUT_DIR") => IncludePath::Outside,
+        Some("env") => match args.first().and_then(lit_str) {
+            Some(v) if v == "OUT_DIR" || script_env.contains(&v) => IncludePath::Outside,
             _ => IncludePath::Unknown,
         },
         Some("concat") => {
@@ -1019,7 +1062,7 @@ fn include_path(e: &Expr) -> IncludePath {
             let Some(tail) = tail else {
                 return IncludePath::Unknown;
             };
-            match include_path(first) {
+            match include_path(first, script_env) {
                 IncludePath::Relative(s) => IncludePath::Relative(s + &tail),
                 IncludePath::Outside => IncludePath::Outside,
                 IncludePath::Unknown => match first {

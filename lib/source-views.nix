@@ -1096,6 +1096,7 @@ rec {
       ];
       testTargets = filter (t: t.kind != "custom-build") cargoTargets;
       libTarget = lib.findFirst (t: t.kind == "lib") null cargoTargets;
+      scriptTarget = lib.findFirst (t: t.kind == "custom-build") null cargoTargets;
 
       # Every unit with a view of its own: `ident`, its descriptor, and
       # the package view (`pkg`: "build" or "test") it stands in for.
@@ -1167,6 +1168,10 @@ rec {
           outside = map (p: util.normalizeRel (lib.path.removePrefix root p)) (
             fs.toList (fs.difference files (manifest.at root pkgDir))
           );
+          # A compile reads the variables its package's build script sets
+          # (`rustc-env`), which prediction learns from the script.
+          readsScript =
+            u.d.unit == "compile" && u.d.cargoTarget.kind != "custom-build" && scriptTarget != null;
           spec = {
             view = "${if sameFiles wider pkgFiles.test.files then pkgBase.test else realizeFiles wider}";
             fallback = "${base}";
@@ -1183,6 +1188,9 @@ rec {
                 descriptor = u.d;
               }
             );
+          }
+          // lib.optionalAttrs readsScript {
+            buildScript = util.joinRel pkgDir scriptTarget.path;
           };
           predicted = isPredicted u;
         in
