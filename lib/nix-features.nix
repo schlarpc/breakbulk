@@ -17,6 +17,9 @@
 #   g.readOutput record site path
 #                            builtins.readFile of a derivation's output, at
 #                            evaluation time (import from derivation)
+#   g.buildToRead site s     builds the derivation outputs the string
+#                            `s` names (import from derivation), then
+#                            whether the path `s` exists
 #   g.fetchGitExportIgnore   builtins.fetchGit takes `exportIgnore` (not
 #                            on Lix, which never applies export-ignore)
 #   g.namesVirtualPaths s    the string names a lazy-tree (virtual) store
@@ -90,6 +93,19 @@ in
   readOutput =
     record: site: path:
     gate "importFromDerivation" record site (builtins.readFile path);
+
+  # Not gated: the only caller, mkRepository's `root`, decides the record
+  # from the same string's context, so the record always allows it. The
+  # error context is the only way to name `site` when Nix refuses the
+  # build: `tryEval` does not catch that refusal. `pathExists` on a string
+  # with context builds what it names (Nix's `realisePath`) and lets a
+  # pure evaluation read it; `readDir` would too, but lists the directory
+  # for nothing.
+  buildToRead =
+    site: s:
+    builtins.addErrorContext "while building ${site} to read it at evaluation time: that is an import from derivation, which needs ${nixNames.importFromDerivation} (repo.nixFeatures.importFromDerivation), in dynamic-derivation mode too" (
+      builtins.pathExists s
+    );
 
   fetchGitExportIgnore = !lib.hasInfix "lix" (lib.toLower builtins.nixVersion);
 

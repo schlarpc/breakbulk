@@ -533,31 +533,60 @@ rec {
   shortHash = s: substring 0 16 (sha256 s);
 
   # mkRepository's `root` as a path value. A path is kept. A flake's `self`
-  # (an attribute set with `outPath`), or a string naming a store path
-  # (`self.outPath`, `"${self}"`), becomes the path of that store
-  # location: lib.fileset rejects string-like roots, and the path reads
-  # the same tree in place (no extra copy; source views copy only their
-  # filtered subsets). Anything else is an error.
+  # (an attribute set with `outPath`), a derivation, or a string naming a
+  # store path (`self.outPath`, `"${self}"`, `"${drv}"`), becomes the path
+  # of that store location: lib.fileset rejects string-like roots, and the
+  # path reads the same tree in place (no extra copy; source views copy
+  # only their filtered subsets). A derivation's output is built first
+  # (`rootDerivations`). Anything else is an error.
+  #
+  # Not `builtins.path { path = s; }`, which would also make the output
+  # readable: it copies the whole tree into the store again.
   rootPath =
     root:
     let
-      what = "breakbulk: mkRepository: `root` must be a path (`root = ./.;`), a flake's `self`, or a store path such as `lib.fileset.toSource { root = ./.; fileset = …; }`";
-      s = if isAttrs root && root ? outPath then root.outPath else root;
+      what = "breakbulk: mkRepository: `root` must be a path (`root = ./.;`), a flake's `self`, a derivation, or a store path such as `lib.fileset.toSource { root = ./.; fileset = …; }`";
+      s = rootString root;
       str = builtins.unsafeDiscardStringContext s;
       inStore = lib.hasPrefix "${builtins.storeDir}/" str;
+      drvs = rootDerivations root;
+      drvNames = concatStringsSep ", " (map (d: "`${d}`") drvs);
+      built = featureGates.buildToRead "mkRepository's `root`, an output of ${drvNames}," s;
+      exists = if drvs != [ ] then built else builtins.pathExists (/. + str);
     in
     if builtins.isPath root then
       root
     else if builtins.isPath s then
       s
+    else if isString s && drvs != [ ] && !inStore then
+      throw "breakbulk: mkRepository: `root` is an output of ${drvNames}, a floating content-addressed derivation, whose store path is not known at evaluation time; use an input-addressed derivation"
     else if isString s && inStore then
-      /. + str
+      if exists then
+        /. + str
+      else
+        throw "breakbulk: mkRepository: `root` is the store path ${str}, which does not exist${
+          lib.optionalString (drvs == [ ])
+            " or that this evaluation may not read (in pure evaluation, a store path string whose context was discarded)"
+        }"
     else if isString s then
       throw "${what}; got the string \"${str}\", which is not in ${builtins.storeDir}. Use a path value instead (`./.`, or `/. + \"/abs/dir\"` outside pure evaluation)."
     else if isAttrs root then
       throw "${what}; got an attribute set without `outPath` (attributes: ${concatStringsSep ", " (attrNames root)})"
     else
       throw "${what}; got a value of type ${builtins.typeOf root}";
+
+  rootString = root: if isAttrs root && root ? outPath then root.outPath else root;
+
+  # The derivations (.drv paths) whose outputs mkRepository's `root`
+  # names, from its string context: reading such a root builds them at
+  # evaluation time (`rootPath`), an import from derivation, which
+  # repo.nixFeatures counts. Reading the context builds nothing.
+  rootDerivations =
+    root:
+    let
+      s = rootString root;
+    in
+    if isString s then attrNames (lib.filterAttrs (_: c: c ? outputs) (builtins.getContext s)) else [ ];
 
   # Per-target environment variable names, one helper each:
   #

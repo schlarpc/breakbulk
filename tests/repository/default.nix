@@ -3896,6 +3896,53 @@ in
         echo ${lib.escapeShellArg (builtins.toJSON whole)} > $out
       '';
 
+  # A `root` that is a derivation's output, given as the derivation or as
+  # its output's string, is built at evaluation and read in place: the
+  # same units as the fixture's own directory, and repo.nixFeatures
+  # counts the import from derivation in dynamic mode too. A store path
+  # that does not exist fails in mkRepository, not at a later read.
+  derivation-root =
+    let
+      src = pkgs.runCommand "walking-skeleton-root" { } ''
+        cp -r --no-preserve=mode ${fixtures + "/walking-skeleton"} $out
+        exit $?
+      '';
+      withMode =
+        root: mode:
+        breakbulk.mkRepository {
+          inherit pkgs tools root;
+          modules = [
+            (oneWs ".")
+            { inherit mode; }
+          ];
+        };
+      fromDrv = mkRepo src [ (oneWs ".") ];
+      missing = mkRepo "${builtins.storeDir}/00000000000000000000000000000000-breakbulk-missing" [
+        (oneWs ".")
+      ];
+      report = {
+        sameAsPath = unitDrvs fromDrv == unitDrvs (mkRepo (fixtures + "/walking-skeleton") [ (oneWs ".") ]);
+        sameAsString = unitDrvs fromDrv == unitDrvs (mkRepo "${src}" [ (oneWs ".") ]);
+        ifdInDynamic = (withMode src "dynamic").nixFeatures.importFromDerivation;
+        noIfdForPath =
+          !(withMode (fixtures + "/walking-skeleton") "dynamic").nixFeatures.importFromDerivation;
+        missingFails = !(builtins.tryEval (lib.attrNames missing.workspaces)).success;
+      };
+    in
+    assert lib.assertMsg (lib.all lib.id (
+      lib.attrValues report
+    )) "derivation-root: ${builtins.toJSON report}";
+    pkgs.runCommand "derivation-root"
+      {
+        bin = fromDrv.workspaces.main.packages.walking-skeleton;
+        report = builtins.toJSON report;
+      }
+      ''
+        $bin/bin/walking-skeleton
+        printf '%s\n' "$report" > $out
+        exit $?
+      '';
+
   # `workspaces.<ws>.fmt` (#32): `cargo fmt --check` over the members. The
   # (rustfmt-clean) walking skeleton passes; a misformatted file fails
   # naming it; a `rustfmt.toml` above a workspace in a subdirectory

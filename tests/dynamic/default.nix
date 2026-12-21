@@ -181,6 +181,18 @@ let
     # instantiates the shell with import from derivation off
     # (`nixFeaturesFixtures`).
     walking-skeleton = mkRepo "walking-skeleton" [ oneWs ];
+    # Its `root` is a derivation's output, built at evaluation: an import
+    # from derivation in dynamic mode too. run.sh builds it with exactly
+    # its repo.nixFeatures (`nixFeaturesFixtures`), and without import
+    # from derivation checks that the error names `root`.
+    derivation-root = breakbulk.mkRepository {
+      inherit pkgs tools;
+      root = pkgs.runCommand "walking-skeleton-root" { } ''
+        cp -r --no-preserve=mode ${fixtures + "/walking-skeleton"} $out
+        exit $?
+      '';
+      modules = testArgs.extraModules ++ [ oneWs ];
+    };
     # #23: a build script writes next to the binaries. The product takes
     # the file with the `buildScriptFiles` stage (read in dynamic mode from
     # the root's `breakbulk-root.json`), its check passes,

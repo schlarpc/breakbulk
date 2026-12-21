@@ -44,8 +44,12 @@
 #   - repo.explainSharing works in dynamic mode;
 #   - with doctests: `nix log` of each check, test run or doctest, in
 #     both modes, prints its test result;
-#   - walking-skeleton and doctests, in both modes with `ca` off and on,
-#     build with only the Nix features their repo.nixFeatures lists;
+#   - walking-skeleton, doctests and derivation-root, in both modes with
+#     `ca` off and on, build with only the Nix features their
+#     repo.nixFeatures lists;
+#   - derivation-root (a `root` that is a derivation's output), in dynamic
+#     mode without import from derivation, fails saying building `root`
+#     needs it;
 #   - with declared-paths: the plans' `buildScriptPaths` checks fail
 #     naming a build-dependency's and a dev-dependency's missing paths, and
 #     pass with them allowed (`declaredPaths` in default.nix);
@@ -79,7 +83,7 @@ if [ $# -gt 0 ]; then
   fixtures=("$@")
 else
   fixtures=(
-    walking-skeleton directives embed config-env doctests test-control
+    walking-skeleton derivation-root directives embed config-env doctests test-control
     test-options test-threads required-features all-required nextest out-dir-walk
     source-paths-dwo source-paths-dwp
     crate-types dev-dep-features build-dep-leak bin-exe-not-built rlib-example
@@ -491,8 +495,9 @@ done
 # exactly the features its record lists and `allow-import-from-derivation`
 # to its `importFromDerivation`, and its dev shell instantiates with the
 # same settings. walking-skeleton imports nothing in dynamic mode, its
-# dev shell included; doctests has doctests (`outputOf`).
-nixFeaturesFixtures=(walking-skeleton doctests)
+# dev shell included; doctests has doctests (`outputOf`); derivation-root
+# imports its `root` in both modes.
+nixFeaturesFixtures=(walking-skeleton doctests derivation-root)
 for f in "${nixFeaturesFixtures[@]}"; do
   case " ${fixtures[*]} " in *" $f "*) ;; *) continue ;; esac
   for mode in ifd dynamic; do
@@ -567,6 +572,26 @@ for n, d in sorted(json.load(sys.stdin).items()):
         echo "doctests ($mode): nix log shows each of ${#checkDrvs[@]} checks' test result, $doctestChecks doctests" >&2
       fi
     done
+    ;;
+esac
+
+# Without import from derivation, derivation-root fails building its
+# `root`, and the error says so (not a missing Cargo.lock).
+case " ${fixtures[*]} " in
+  *" derivation-root "*)
+    say "derivation-root without import from derivation (dynamic-derivation mode)"
+    if mbuild --option allow-import-from-derivation false --arg mode '"dynamic"' build.derivation-root \
+      >"$WORK/derivation-root.log" 2>&1; then
+      echo "FAIL: derivation-root built without import from derivation" >&2
+      status=1
+    elif grep -qF "while building mkRepository's \`root\`" "$WORK/derivation-root.log" &&
+      grep -qF "allow-import-from-derivation' is disabled" "$WORK/derivation-root.log"; then
+      echo "derivation-root without import from derivation: fails naming \`root\`" >&2
+    else
+      tail -30 "$WORK/derivation-root.log" >&2
+      echo "FAIL: derivation-root without import from derivation failed otherwise" >&2
+      status=1
+    fi
     ;;
 esac
 

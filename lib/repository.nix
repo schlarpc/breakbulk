@@ -119,12 +119,12 @@ let
   userModules = args.modules or [ ];
 
   # `root` as a path value: `./.`, or a flake's `self` (or any string-like
-  # value naming a store path, such as `self.outPath` or a filtered
+  # value naming a store path, such as `self.outPath`, a filtered
   # `lib.fileset.toSource` result, which keeps repository files out of a
-  # root-level crate's source view). lib.fileset takes
-  # only paths, so a store path string becomes the path of the same
-  # location. That reads the tree in place: source views copy only their
-  # filtered subsets, as from `./.`.
+  # root-level crate's source view, or a derivation's output, built
+  # first). lib.fileset takes only paths, so a store path string becomes
+  # the path of the same location. That reads the tree in place: source
+  # views copy only their filtered subsets, as from `./.`.
   root = util.rootPath args.root;
 
   eval = lib.evalModules {
@@ -1924,9 +1924,10 @@ let
   # repo.nixFeatures: every Nix feature some part of this evaluation may
   # use, lazy parts included, so that a gate (lib/nix-features.nix) that
   # throws means the record is wrong. Dynamic-derivation mode imports from
-  # derivations only where a workspace's toolchain needs probing, a
-  # workspace's `defaultTarget` default may read the project's
-  # `build.target`. A dev shell reads its Cargo env when it starts, not at
+  # derivations only where `root` is a derivation's output (built to be
+  # read), a workspace's toolchain needs probing, or a workspace's
+  # `defaultTarget` default may read the project's `build.target`. A dev
+  # shell reads its Cargo env when it starts, not at
   # evaluation. A preset given a rustc other than its workspace's is not
   # counted: it checks its probes against no record.
   importsInDynamicMode =
@@ -1943,7 +1944,9 @@ let
     dynamicDerivations = cfg.mode == "dynamic";
     caDerivations = cfg.ca || cfg.mode == "dynamic";
     importFromDerivation =
-      cfg.mode == "ifd" || lib.any lib.id (lib.mapAttrsToList importsInDynamicMode cfg.workspaces);
+      cfg.mode == "ifd"
+      || util.rootDerivations args.root != [ ]
+      || lib.any lib.id (lib.mapAttrsToList importsInDynamicMode cfg.workspaces);
   };
   guard =
     x: if failedAssertions == [ ] then warned x else throw (lib.concatStringsSep "\n" failedAssertions);

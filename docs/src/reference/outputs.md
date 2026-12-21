@@ -11,8 +11,17 @@ repo = breakbulk.lib.mkRepository {
 ```
 
 - `pkgs`: the package set to build with.
-- `root`: the repository root. A flake's `self` is turned into a path,
-  because `lib.fileset` takes only paths.
+- `root`: the repository root: a path (`./.`), a flake's `self`, or a
+  store path, such as a `lib.fileset.toSource` result or a derivation
+  whose output is the source tree (a `runCommand` that patches the
+  repository). A flake's `self` or a store path is turned into a path,
+  because `lib.fileset` takes only paths; breakbulk reads the tree where
+  it is, without copying it again. A derivation is built when the
+  evaluation first reads the root. That is an import from derivation in
+  both modes ([`nixFeatures`](#nixfeatures)): without
+  `allow-import-from-derivation`, evaluation fails with an error that
+  names `root`. A store path that does not exist is an error from
+  `mkRepository`.
 - `modules`: breakbulk configuration, as NixOS-style modules (see
   [Module options](options.md)). Without any, a root that has a
   `Cargo.toml` is one workspace, `default`, at `"."`; declaring any
@@ -419,10 +428,10 @@ On a Nix without dynamic derivations, with both at their defaults, it is:
 - `dynamicDerivations`: the `dynamic-derivations` experimental feature,
   in dynamic mode ([`mode`](options/repository.md#mode)).
 - `importFromDerivation`: `allow-import-from-derivation`. Always in IFD
-  mode. In dynamic mode, only when a workspace's toolchain (or a
-  target's) may be asked
+  mode. In dynamic mode, only when `root` is a derivation's output, a
+  workspace's toolchain (or a target's) may be asked
   for its version or LLVM (a `rustc` or `cargo` whose `version` is not a
-  Rust release, or a Rust release newer than breakbulk's LLVM table), a
+  Rust release, or a Rust release newer than breakbulk's LLVM table), or a
   workspace's `defaultTarget` default may read the project's
   `build.target` (several targets, none native, and a Cargo config file).
   A dev shell reads its Cargo env when it starts, so evaluating it
