@@ -687,10 +687,13 @@ pub enum Reader {
 pub fn adds(opt: &str, view: &SourceView, rel: &str, reader: Reader) -> String {
     let s = package_relative(&view.package_dir, rel);
     match step_of(view, rel) {
-        Some(PREDICT) => format!(
+        // A run reads what it reads at run time, never through a macro's
+        // arguments, so only a compile is offered `pathArguments`.
+        Some(PREDICT) if reader == Reader::Compile => format!(
             "add `\"{s}\"` to `{opt}.predictSources.keep`, or name the macro that reads it in \
              `{opt}.predictSources.pathArguments`"
         ),
+        Some(PREDICT) => format!("add `\"{s}\"` to `{opt}.predictSources.keep`"),
         Some(step) => {
             format!("add it in a `{opt}.sources` entry after `{step}`, or change that entry")
         }
@@ -1314,6 +1317,10 @@ mod tests {
             adds("packages.x", &v, "crates/x/a", Reader::Compile),
             "add `\"a\"` to `packages.x.predictSources.keep`, or name the macro that reads it \
              in `packages.x.predictSources.pathArguments`"
+        );
+        assert_eq!(
+            adds("packages.x", &v, "crates/x/a", Reader::BuildScriptRun),
+            "add `\"a\"` to `packages.x.predictSources.keep`"
         );
     }
 
