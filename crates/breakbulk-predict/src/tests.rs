@@ -298,6 +298,25 @@ fn macro_rules_bodies_are_opaque() {
 }
 
 #[test]
+fn quoted_tokens_are_not_read() {
+    // A proc macro's output: the include expands in the crate that uses
+    // the macro, and `env!` there names that crate's directory.
+    let p = lib(&[(
+        "c/src/lib.rs",
+        r#"
+        fn f(path: &str) -> TokenStream {
+            let a = quote!(include!(#path););
+            let b = quote::quote_spanned!(span=> mod gen; const D: &str = env!("CARGO_MANIFEST_DIR"););
+            let c: syn::Expr = parse_quote! { include_str!(concat!(#path, "/x")) };
+            wrap!(quote! { include!(#path); })
+        }
+        "#,
+    )]);
+    assert_eq!(files(&p), ["c/src/lib.rs"]);
+    assert!(p.fallback.is_empty(), "{:?}", p.fallback);
+}
+
+#[test]
 fn literals_do_not_confuse_the_parser() {
     let p = lib(&[
         (

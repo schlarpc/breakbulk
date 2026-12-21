@@ -678,6 +678,14 @@ impl FileVisitor<'_, '_> {
                     _ => {}
                 },
                 TokenTree::Ident(id)
+                    if is_quote(&id.to_string())
+                        && matches!(tts.get(i + 1), Some(TokenTree::Punct(b)) if b.as_char() == '!')
+                        && matches!(tts.get(i + 2), Some(TokenTree::Group(_))) =>
+                {
+                    i += 3;
+                    continue;
+                }
+                TokenTree::Ident(id)
                     if (id == "include"
                         || id == "include_str"
                         || id == "include_bytes"
@@ -844,6 +852,7 @@ impl<'ast> Visit<'ast> for FileVisitor<'_, '_> {
             .map(|s| s.ident.to_string())
             .unwrap_or_default();
         match name.as_str() {
+            n if is_quote(n) => {}
             "include" | "include_str" | "include_bytes" => self.include(&name, mac.tokens.clone()),
             "env" | "option_env" if names_manifest_dir(&mac.tokens) => {
                 let f = self.file.clone();
@@ -880,6 +889,16 @@ fn skip_item(tts: &[TokenTree], mut i: usize) -> usize {
         }
     }
     i
+}
+
+/// Whether a macro of this name is `quote`'s: its arguments are tokens a
+/// proc macro or build script emits, which expand in another crate or are
+/// written out, so an `include!` or `env!` in them reads nothing here.
+fn is_quote(name: &str) -> bool {
+    matches!(
+        name,
+        "quote" | "quote_spanned" | "parse_quote" | "parse_quote_spanned"
+    )
 }
 
 /// Whether `env!`'s or `option_env!`'s arguments name `CARGO_MANIFEST_DIR`.
