@@ -1,0 +1,9 @@
+[package]
+name = "nb"
+version.workspace = true
+edition.workspace = true
+# `src/raw.rs` holds raw NUL bytes, in a char and a byte-string literal,
+# which Nix cannot read into a string (`unscannedSources` names it). It
+# includes `tests/data.txt` with a literal path, which the views of the
+# library's compiles leave out (`sources.testsDir`). The library root
+# includes `examples/intro.md` (`sources.targetRoots` leaves it out).

@@ -661,6 +661,32 @@ let
     edit: namedPathsRepo edit [ { workspaces.main.memberDefaults.predictSources.enable = false; } ];
   namedPaths = namedPathsRepo null [ { packages.np.test.sourceScope = [ ".." ]; } ];
 
+  # --- nul-sources ---------------------------------------------------------------
+
+  nulSourcesRepo =
+    modules:
+    mkRepo (fixtures + "/nul-sources") (
+      [
+        (oneWs ".")
+        {
+          packages.nb = {
+            unscannedSources = [ "src/raw.rs" ];
+            # The check reads a run's output.
+            test.postRun = ''cp "$log" "$out/log"'';
+          };
+        }
+      ]
+      ++ modules
+    );
+  nulSources = nulSourcesRepo [ ];
+  # Without prediction, nothing puts back what the unscanned file names.
+  nulSourcesOff = nulSourcesRepo [
+    {
+      workspaces.main.memberDefaults.predictSources.enable = false;
+      packages.nb.extraSources = [ "tests/data.txt" ];
+    }
+  ];
+
   # --- predict-sources -----------------------------------------------------------
 
   predictSourcesRepo =
@@ -1024,6 +1050,7 @@ in
       testOnly
       targetViews
       namedPaths
+      nulSources
       predictSources
       curatedKeeps
       viewHints
@@ -1864,6 +1891,27 @@ in
           [ "$($b/bin/one)" = '42 data' ]
           [ "$($b/bin/two)" = '42 data' ]
         done
+        touch $out
+      '';
+
+  # A `.rs` file with raw NUL bytes, which Nix cannot read, in
+  # `unscannedSources`: the package builds and its tests pass. The
+  # library root's `include_str!` of `examples/intro.md` is still put
+  # back (`namedPaths`). The unscanned file's of `tests/data.txt` is in
+  # the predicted views, which prediction reads itself, and without
+  # prediction in `extraSources`.
+  nul-sources =
+    pkgs.runCommand "nul-sources"
+      {
+        bins = nulSources.workspaces.main.packages.nb;
+        binsOff = nulSourcesOff.workspaces.main.packages.nb;
+        tests = (inst nulSources).testRuns.nb."lib/nb";
+      }
+      ''
+        for b in $bins $binsOff; do
+          [ "$($b/bin/nb)" = '0 3 data intro' ]
+        done
+        grep -q 'test tests::nul ... ok' $tests/log
         touch $out
       '';
 
