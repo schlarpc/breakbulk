@@ -182,7 +182,7 @@ let
       example = lib.literalExpression ''
         {
           home = null;  # keep Nix's /homeless-shelter
-          db = "initdb -D \"$TMPDIR/db\" && pg_ctl -D \"$TMPDIR/db\" -w start";
+          redis = "redis-server --port 0 --unixsocket $TMPDIR/redis.sock --daemonize yes";
         }
       '';
       description = ''
@@ -209,6 +209,8 @@ let
         itself, with a fresh `HOME` and `RUST_TEST_THREADS`
         (`test.doctest.preRun` is an error), and a test app keeps the
         user's environment.
+        [Start a service for test runs](../../how-to/test-services.md)
+        starts a database in an entry.
       '';
     };
     postRun = mkOption {
@@ -494,6 +496,10 @@ let
             without [`ca`](repository.md#ca), every edit to the package
             rebuilds its units. `explainPredictions` (a variant's output)
             lists what each unit's view holds, or why it falls back.
+
+            For every member of a workspace, set it in
+            [`memberDefaults`](workspaces.md#workspacesnamememberdefaults):
+            `workspaces.<ws>.memberDefaults.predictSources.enable = false;`.
           '';
         };
         keep = mkOption {
@@ -572,13 +578,17 @@ let
         type = types.listOf types.str;
         default = [ ];
         example = [
-          "../Cargo.lock"
           "/usr/include/*"
+          "*/Cargo.lock"
         ];
         description = ''
           `rerun-if-changed` paths this package's build script declares
           and does not need, as shell glob patterns matched against the
-          path as the script printed it (`"*"`: every path). The
+          path as the script printed it (`"*"`: every path; `*` also
+          matches `/`). A script that builds a path from
+          `CARGO_MANIFEST_DIR` prints it absolute, under its source view's
+          store path, whose hash changes with every edit: match it with
+          `*` there, as the failure's suggested setting does. The
           [`buildScriptPaths`](../../explanation/configuration.md#missing-build-script-paths)
           check of each plan fails when a build-script run declared a path
           that was not in its view, unless the run's package allows it
@@ -898,13 +908,18 @@ let
               `bench/lib/my_crate` for its bench run);
             - a bin's unit tests: `bin/` and the bin's name, `bin/my-tool`
               (check `test/bin/my-tool`, `bench/bin/my-tool`);
-            - an example, or a bench with `test = true`: `example/<name>`,
-              `bench/<name>` (check `test/example/<name>`,
-              `test/bench/<name>`);
+            - an example or a bench with `test = true`:
+              `example/<name>`, `bench/<name>` (check
+              `test/example/<name>`, `test/bench/<name>`);
             - a bench: `bench/<name>` (check `bench/bench/<name>`).
 
             The key is the binary's one name: in `tests`, `testRuns`,
             `testApps`, `benches`, `benchRuns`, checks and apps.
+
+            An example without `test = true` has no key. `cargo test`
+            builds it, so it is in the test plan, at
+            `tests.<pkg>."example/<name>"`, but nothing runs it, so it has
+            no run and no check.
 
             A key that names no test or bench binary of the package is an
             evaluation error listing the package's keys. The keys come from

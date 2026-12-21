@@ -504,16 +504,25 @@ leaves the checks out of `repo.checks`, for one variant, for a target
 in its `variantDefaults`, or for the workspace in
 `workspaces.<ws>.variantDefaults`.
 
-A path a script declares but does not need goes in that package's
-[`buildScriptPaths.allow`](../reference/options/packages.md#packagesnamebuildscriptpathsallow),
-a list of shell glob patterns over the path as the script printed it;
-the failure prints the setting for every path it names, and `"*"`
-allows every path of the package. For example, when deno's
-`cli/build.rs` need not see `../Cargo.lock`:
+A path the script reads goes in `extraSources`, relative to the package
+directory, also when the script printed it absolute. For example,
+deno's `cli/build.rs` reads the workspace's `Cargo.lock` and, without
+it, quietly takes a version from another file:
 
 ```nix
-packages.deno.buildScriptPaths.allow = [ "../Cargo.lock" ];
+packages.deno.extraSources = [ "../Cargo.lock" ];
 ```
+
+A path a script declares but does not need goes in that package's
+[`buildScriptPaths.allow`](../reference/options/packages.md#packagesnamebuildscriptpathsallow),
+a list of shell glob patterns over the path as the script printed it.
+The failure prints the setting for every path it names, and `"*"`
+allows every path of the package. A script that builds the path from
+`CARGO_MANIFEST_DIR` prints it absolute, under its source view's store
+path (`/nix/store/…-breakbulk-source/cli/../Cargo.lock`). That hash
+changes with every edit, so the printed setting has `*` in its place,
+and a pattern that names the path relative to the package
+(`"../Cargo.lock"`) does not match it.
 
 Registry crates are under `repo.sources.<crate>`, for steps that need a
 file from inside a dependency (a bundled SDK, JS glue shipped in a

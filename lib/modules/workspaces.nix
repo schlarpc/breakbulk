@@ -1535,6 +1535,7 @@ let
               test.env.RUST_LOG = "debug";
               test.runner = breakbulk.lib.testRunners.nextest { };
               extraSources = [ "testdata" ];
+              predictSources.enable = false;
             }
           '';
           description = ''
