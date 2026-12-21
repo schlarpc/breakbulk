@@ -687,7 +687,10 @@ pub enum Reader {
 pub fn adds(opt: &str, view: &SourceView, rel: &str, reader: Reader) -> String {
     let s = package_relative(&view.package_dir, rel);
     match step_of(view, rel) {
-        Some(PREDICT) => format!("add `\"{s}\"` to `{opt}.predictSources.keep`"),
+        Some(PREDICT) => format!(
+            "add `\"{s}\"` to `{opt}.predictSources.keep`, or name the macro that reads it in \
+             `{opt}.predictSources.pathArguments`"
+        ),
         Some(step) => {
             format!("add it in a `{opt}.sources` entry after `{step}`, or change that entry")
         }
@@ -1303,12 +1306,14 @@ mod tests {
                  prediction finds the files of `mod` items, `#[path]` and `include*!` with literal \
                  paths, not files a proc macro, a build script or a `macro_rules!` of another \
                  crate reads; if it is in the repository, add `\"templates/page.html\"` to \
-                 `packages.x.predictSources.keep`"
+                 `packages.x.predictSources.keep`, or name the macro that reads it in \
+                 `packages.x.predictSources.pathArguments`"
             ]
         );
         assert_eq!(
             adds("packages.x", &v, "crates/x/a", Reader::Compile),
-            "add `\"a\"` to `packages.x.predictSources.keep`"
+            "add `\"a\"` to `packages.x.predictSources.keep`, or name the macro that reads it \
+             in `packages.x.predictSources.pathArguments`"
         );
     }
 
@@ -1462,7 +1467,8 @@ mod tests {
             [
                 "`crates/x/src/command/CONTRIBUTORS` is a symbolic link to `crates/x/data/c.txt`, \
                  which is not in this unit's predicted view; if the unit reads it, add \
-                 `\"data/c.txt\"` to `packages.x.predictSources.keep`"
+                 `\"data/c.txt\"` to `packages.x.predictSources.keep`, or name the macro that \
+                 reads it in `packages.x.predictSources.pathArguments`"
             ]
         );
         // A target a step left out, and one the repository lacks.

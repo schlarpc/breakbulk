@@ -225,6 +225,19 @@ keeps them:
 packages.web.predictSources.keep = [ "templates" ];
 ```
 
+When the macro names the files in its arguments, name the macro in
+[`predictSources.pathArguments`](../reference/options/packages.md#packagesnamepredictsourcespatharguments)
+instead: the units that use it keep the files its string arguments name,
+and the others keep nothing. This also covers a `macro_rules!` from
+another crate that wraps `include_str!`:
+
+```nix
+packages.web.predictSources.pathArguments = {
+  template.relativeTo = [ "templates" ];         # #[template(path = "page.html")]
+  ascii_str_include.relativeTo = [ "file" ];     # beside the file that uses it
+};
+```
+
 A file outside the package directory needs only
 [`extraSources`](../reference/options/packages.md#packagesnameextrasources):
 predicted views keep every file of the unit's view outside the package

@@ -1128,6 +1128,10 @@ rec {
       predictOn = ps.enable or null == true;
       predictRuns = ps.buildScriptRuns or null == true;
       predictTests = ps.testCompiles or null == true;
+      pathArguments = lib.mapAttrs (_: r: {
+        relativeTo = r.relativeTo or [ "." ];
+        paths = r.paths or [ ];
+      }) (lib.filterAttrs (_: r: r != null && r.enable or true) (ps.pathArguments or { }));
       isPredicted =
         u:
         predictOn
@@ -1191,6 +1195,9 @@ rec {
           }
           // lib.optionalAttrs readsScript {
             buildScript = util.joinRel pkgDir scriptTarget.path;
+          }
+          // lib.optionalAttrs (u.d.unit == "compile" && pathArguments != { }) {
+            inherit pathArguments;
           };
           predicted = isPredicted u;
         in

@@ -273,6 +273,7 @@ fn include_under_a_variable_the_build_script_generates() {
         root: "c/src/lib.rs".into(),
         keep: vec![],
         build_script: build_script.map(Into::into),
+        path_arguments: Default::default(),
     };
     let v = View::new(&[("c/build.rs", script), ("c/src/lib.rs", lib)]);
     assert_eq!(
@@ -348,6 +349,105 @@ fn macro_rules_bodies_are_opaque() {
     // A macro_rules body with neither is fine.
     let p = lib(&[("c/src/lib.rs", "macro_rules! m { () => { fn f() {} } }")]);
     assert!(p.fallback.is_empty());
+}
+
+fn rules(rs: &[(&str, &[&str], &[&str])]) -> CrateOptions {
+    CrateOptions {
+        test: true,
+        path_arguments: rs
+            .iter()
+            .map(|(name, relative_to, paths)| {
+                let strings = |v: &[&str]| v.iter().map(|s| s.to_string()).collect();
+                (
+                    name.to_string(),
+                    PathArgument {
+                        relative_to: strings(relative_to),
+                        paths: strings(paths),
+                    },
+                )
+            })
+            .collect(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn path_arguments_name_files() {
+    let v = View::new(&[
+        (
+            "c/src/lib.rs",
+            r#"
+            #[derive(Parser)]
+            #[grammar = "g.pest"]
+            #[grammar = "top.pest"]
+            #[cfg_attr(feature = "x", grammar = "x.pest")]
+            #[grammar_inline = "a = { \"a\" }"]
+            struct P;
+            wit_bindgen::generate!({ world: "w", path: "../shared/wit" });
+            mod t;
+            "#,
+        ),
+        (
+            "c/src/t.rs",
+            r#"
+            #[rstest]
+            fn each(#[files("tests/data/*.toml")] #[base_dir = "fixtures"] p: PathBuf) {
+                snapbox::assert_data_eq!(run(), snapbox::file!["snaps/out.svg": TermSvg]);
+                let _ = file!();
+            }
+            #[testing_macros::fixture("*.js")]
+            fn js(p: PathBuf) {}
+            "#,
+        ),
+        ("c/src/g.pest", ""),
+        ("c/src/x.pest", ""),
+        ("c/top.pest", ""),
+        ("c/src/top.pest", ""),
+        ("c/src/snaps/out.svg", ""),
+        ("c/tests/data/a.toml", ""),
+        ("c/fixtures/f", ""),
+        ("c/wit/w.wit", ""),
+        ("shared/wit/w.wit", ""),
+        ("c/README.md", ""),
+    ]);
+    let opts = rules(&[
+        ("grammar", &[".", "src"], &[]),
+        ("generate", &["."], &["wit"]),
+        ("files", &["."], &[]),
+        ("base_dir", &["."], &[]),
+        ("file", &["file"], &[]),
+        ("fixture", &["."], &[]),
+    ]);
+    let p = predict_crate(v.path(), "c/src/lib.rs", "c", &opts);
+    assert_eq!(
+        files(&p),
+        [
+            // `fixture("*.js")` globs the whole package directory.
+            "c",
+            "c/fixtures",
+            "c/src/g.pest",
+            "c/src/lib.rs",
+            "c/src/snaps/out.svg",
+            "c/src/t.rs",
+            "c/src/top.pest",
+            "c/src/x.pest",
+            "c/tests/data",
+            "c/top.pest",
+            "c/wit",
+            "shared/wit",
+        ]
+    );
+    assert!(p.fallback.is_empty(), "{:?}", p.fallback);
+    // Without the entries, none of them.
+    let p = predict_crate(v.path(), "c/src/lib.rs", "c", &CrateOptions::default());
+    assert_eq!(files(&p), ["c/src/lib.rs", "c/src/t.rs"]);
+    // In a `macro_rules!` body, the file is wherever the macro is used.
+    let v = View::new(&[(
+        "c/src/lib.rs",
+        r#"macro_rules! m { ($p:literal) => { file![$p] } }"#,
+    )]);
+    let p = predict_crate(v.path(), "c/src/lib.rs", "c", &opts);
+    assert_eq!(reasons(&p.fallback), [&Reason::InMacroRules]);
 }
 
 #[test]
@@ -554,6 +654,7 @@ fn predicted_view_keeps_predicted_and_kept_paths() {
         root: "c/src/lib.rs".into(),
         keep: vec!["c/data".into(), "c/src/link.rs".into(), "c/missing".into()],
         build_script: None,
+        path_arguments: Default::default(),
     };
     let Outcome::Files(files) = outcome(&spec) else {
         panic!("fell back")
@@ -595,6 +696,7 @@ fn predicted_view_falls_back() {
         root: "c/build.rs".into(),
         keep: vec![],
         build_script: None,
+        path_arguments: Default::default(),
     };
     assert!(matches!(outcome(&spec), Outcome::Fallback(r) if r.len() == 1));
 }
@@ -736,6 +838,7 @@ fn explain_reports_paths_and_fallbacks() {
         root: root.into(),
         keep: vec!["c/missing".into(), "c/Cargo.toml".into()],
         build_script: None,
+        path_arguments: Default::default(),
     };
     let report = explain(&[
         spec(

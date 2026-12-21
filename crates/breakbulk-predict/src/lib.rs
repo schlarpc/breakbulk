@@ -27,11 +27,12 @@
 //! without touching the file system (`a/../b` is `b`); a path that leaves
 //! the view is dropped, since no view can hold it.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::path::Path;
 
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
+use serde::{Deserialize, Serialize};
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
 use syn::{Attribute, Expr, Lit, LitStr, Meta, Token};
@@ -145,6 +146,25 @@ pub struct CrateOptions {
     /// (`rustc-env`) to a generated path ([`build_script_env`]): an
     /// include under one reads nothing from the view, as under `OUT_DIR`.
     pub script_env: BTreeSet<String>,
+    /// Macros and attributes whose string arguments name files the
+    /// compile reads (a proc macro's input, a `macro_rules!` from another
+    /// crate around `include_str!`), by name: the last segment of the
+    /// macro's or attribute's path.
+    pub path_arguments: BTreeMap<String, PathArgument>,
+}
+
+/// How a macro's or attribute's string arguments name files.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct PathArgument {
+    /// What each string is relative to, all tried: `file`, the directory
+    /// of the file the macro is used in (as `include_str!`'s), or a
+    /// directory relative to the package directory (`.` itself).
+    pub relative_to: Vec<String>,
+    /// Paths relative to the package directory that every use reads,
+    /// whatever its arguments (a default directory).
+    #[serde(default)]
+    pub paths: Vec<String>,
 }
 
 /// The files rustc reads for the crate root `crate_root`, in the view at
@@ -252,6 +272,7 @@ struct Walk<'a> {
     /// Whether the compile sets `cfg(test)`.
     test: bool,
     script_env: BTreeSet<String>,
+    path_arguments: BTreeMap<String, PathArgument>,
     files: BTreeSet<String>,
     fallback: Vec<Fallback>,
     /// Every string literal, with its file: in the syntax tree and in
@@ -273,6 +294,7 @@ fn walk<'a>(view: &'a Path, crate_root: &str, manifest_dir: &str, opts: &CrateOp
         manifest_dir: normalize(manifest_dir).unwrap_or_default(),
         test: opts.test,
         script_env: opts.script_env.clone(),
+        path_arguments: opts.path_arguments.clone(),
         files: BTreeSet::new(),
         fallback: Vec::new(),
         literals: Vec::new(),
@@ -514,6 +536,43 @@ fn lit_str(e: &Expr) -> Option<String> {
 }
 
 impl FileVisitor<'_, '_> {
+    /// The `pathArguments` entry for a macro or attribute path.
+    fn rule(&self, path: &syn::Path) -> Option<PathArgument> {
+        let name = path.segments.last()?.ident.to_string();
+        self.w.path_arguments.get(&name).cloned()
+    }
+
+    /// A use of a `pathArguments` macro or attribute with these string
+    /// arguments: each, against each base, names a file or directory
+    /// (with everything under it) of the view when one is there. A glob
+    /// (`tests/data/*.toml`) names the directory before its first
+    /// wildcard. A string that names nothing (a world's name, a regex)
+    /// reads nothing.
+    fn path_argument(&mut self, rule: &PathArgument, args: &[String]) {
+        let pkg = self.w.manifest_dir.clone();
+        let bases: Vec<String> = rule
+            .relative_to
+            .iter()
+            .filter_map(|b| match b.as_str() {
+                "file" => Some(self.dir.clone()),
+                b => join(&pkg, b),
+            })
+            .collect();
+        let named = args.iter().flat_map(|a| {
+            let a = match a.find(['*', '?', '[', '{']) {
+                Some(i) => a[..i].rfind('/').map_or("", |j| &a[..j]),
+                None => a.as_str(),
+            };
+            bases.iter().filter_map(move |b| join(b, a))
+        });
+        let always = rule.paths.iter().filter_map(|p| join(&pkg, p));
+        let found: Vec<String> = named
+            .chain(always)
+            .filter(|p| !p.is_empty() && self.w.view.join(p).exists())
+            .collect();
+        self.w.files.extend(found);
+    }
+
     fn string_const(&mut self, name: &syn::Ident, value: &Expr) {
         let value = lit_str(value);
         self.w
@@ -656,6 +715,14 @@ impl FileVisitor<'_, '_> {
     /// Attributes in a token stream: `debugger_visualizer` files, and
     /// includes in `cfg_attr`'s attributes and other lists.
     fn meta(&mut self, meta: &Meta) {
+        if let Some(rule) = self.rule(meta.path()) {
+            let args = match meta {
+                Meta::NameValue(nv) => lit_str(&nv.value).into_iter().collect(),
+                Meta::List(l) => string_literals(&l.tokens),
+                Meta::Path(_) => Vec::new(),
+            };
+            self.path_argument(&rule, &args);
+        }
         match meta {
             Meta::NameValue(nv) => self.visit_expr(&nv.value),
             Meta::List(l) if l.path.is_ident("cfg_attr") => {
@@ -718,6 +785,10 @@ impl FileVisitor<'_, '_> {
                                 if !opaque {
                                     self.meta(&meta);
                                 } else {
+                                    if self.rule(meta.path()).is_some() {
+                                        let f = self.file.clone();
+                                        self.w.fall(&f, Reason::InMacroRules);
+                                    }
                                     self.tokens(g.stream(), true);
                                 }
                             }
@@ -778,6 +849,24 @@ impl FileVisitor<'_, '_> {
                         && matches!(tts.get(i + 2), Some(TokenTree::Group(_))) =>
                 {
                     i += 3;
+                    continue;
+                }
+                TokenTree::Ident(id)
+                    if self.w.path_arguments.contains_key(&id.to_string())
+                        && matches!(tts.get(i + 1), Some(TokenTree::Punct(b)) if b.as_char() == '!')
+                        && matches!(tts.get(i + 2), Some(TokenTree::Group(_))) =>
+                {
+                    if opaque {
+                        let f = self.file.clone();
+                        self.w.fall(&f, Reason::InMacroRules);
+                    } else if let (Some(rule), Some(TokenTree::Group(g))) = (
+                        self.w.path_arguments.get(&id.to_string()).cloned(),
+                        tts.get(i + 2),
+                    ) {
+                        self.path_argument(&rule, &string_literals(&g.stream()));
+                    }
+                    // The arguments are walked as any macro's.
+                    i += 2;
                     continue;
                 }
                 TokenTree::Ident(id)
@@ -954,7 +1043,12 @@ impl<'ast> Visit<'ast> for FileVisitor<'_, '_> {
                 self.w.fall(&f, Reason::ManifestDirInOutput);
             }
             "macro_rules" => self.tokens(mac.tokens.clone(), true),
-            _ => self.tokens(mac.tokens.clone(), false),
+            _ => {
+                if let Some(rule) = self.rule(&mac.path) {
+                    self.path_argument(&rule, &string_literals(&mac.tokens));
+                }
+                self.tokens(mac.tokens.clone(), false)
+            }
         }
     }
 
@@ -981,6 +1075,23 @@ impl<'ast> Visit<'ast> for FileVisitor<'_, '_> {
         let f = self.file.clone();
         self.w.literals.push((f, s.value()));
     }
+}
+
+/// Every string literal in a token stream, nested groups included.
+fn string_literals(ts: &TokenStream) -> Vec<String> {
+    let mut out = Vec::new();
+    for tt in ts.clone() {
+        match tt {
+            TokenTree::Group(g) => out.extend(string_literals(&g.stream())),
+            TokenTree::Literal(l) => {
+                if let Ok(s) = syn::parse2::<LitStr>(TokenTree::Literal(l).into()) {
+                    out.push(s.value());
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Where the item starting at `tts[i]` in a macro's arguments ends: after

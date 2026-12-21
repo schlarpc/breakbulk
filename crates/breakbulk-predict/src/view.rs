@@ -13,7 +13,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CrateOptions, Fallback, build_script_env, predict_build_script_run, predict_crate};
+use crate::{
+    CrateOptions, Fallback, PathArgument, build_script_env, predict_build_script_run, predict_crate,
+};
 
 /// What a view predicts for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +59,10 @@ pub struct ViewSpec {
     /// ([`build_script_env`]) are generated paths in an include too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_script: Option<String>,
+    /// A compile's `predictSources.pathArguments`: macros and attributes
+    /// whose string arguments name files it reads.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub path_arguments: BTreeMap<String, PathArgument>,
 }
 
 /// What a predicted view holds.
@@ -81,6 +87,7 @@ pub fn outcome(spec: &ViewSpec) -> Outcome {
                     .as_ref()
                     .map(|b| build_script_env(view, b, &spec.package_dir))
                     .unwrap_or_default(),
+                path_arguments: spec.path_arguments.clone(),
             };
             let p = predict_crate(view, &spec.root, &spec.package_dir, &opts);
             (p.files, p.fallback)

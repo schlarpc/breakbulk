@@ -914,6 +914,107 @@ list of (string or absolute path or function from { unit, test, cargoTarget, roo
 *Declared by:*
  - [lib/modules/package-settings\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/package-settings.nix)
 
+## `packages.<name>.predictSources.pathArguments`
+
+Macros and attributes whose string arguments name files a
+compile reads, by name (the last segment of the path a
+source uses them by): a proc macro that reads its input from
+a file, or a ` macro_rules! ` from another crate that expands to
+` include_str! ` or to ` env!("CARGO_MANIFEST_DIR") ` in the
+caller\. Prediction cannot see either, since it reads only the
+package’s own sources\. Each string literal in the arguments
+of each use in the compile’s sources (attributes in
+` cfg_attr ` too) names, against each ` relativeTo `, a file or
+a directory (with everything under it) that the predicted
+view keeps when the package’s view has it; a glob
+(` tests/data/*.toml `) names the directory before its first
+wildcard, and a string that names nothing (a world’s name)
+reads nothing\. Only units whose sources use the macro keep
+the files, unlike [` keep `](\#packagesnamepredictsourceskeep)\.
+A use inside a ` macro_rules! ` body makes the unit fall back\.
+` null ` (or ` enable = false `) removes an entry\.
+
+*Type:*
+attribute set of (null or submodule)
+
+*Default:*
+
+```nix
+{ }
+```
+
+*Example:*
+
+```nix
+{
+  # deno_core::ascii_str_include!("./gen.js"), an include_str! wrapper
+  ascii_str_include.relativeTo = [ "file" ];
+  # #[grammar = "x.pest"], relative to the package or to src/
+  grammar.relativeTo = [ "." "src" ];
+}
+
+```
+
+*Declared by:*
+ - [lib/modules/package-settings\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/package-settings.nix)
+
+## `packages.<name>.predictSources.pathArguments.<name>.enable`
+
+Whether the entry exists\. A definition ` null ` sets it to false\.
+
+*Type:*
+boolean
+
+*Default:*
+
+```nix
+true
+```
+
+*Declared by:*
+ - [lib/modules/package-settings\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/package-settings.nix)
+
+## `packages.<name>.predictSources.pathArguments.<name>.paths`
+
+Paths relative to the package directory that every
+use of the macro reads, whatever its arguments: a
+default directory, such as wit-bindgen’s ` wit `\.
+
+*Type:*
+list of string
+
+*Default:*
+
+```nix
+[ ]
+```
+
+*Declared by:*
+ - [lib/modules/package-settings\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/package-settings.nix)
+
+## `packages.<name>.predictSources.pathArguments.<name>.relativeTo`
+
+What each string argument is relative to; every
+one is tried\. ` "file" ` is the directory of the
+file the macro is used in (as for ` include_str! `);
+any other string is a directory relative to the
+package directory (` "." ` is the package directory,
+` CARGO_MANIFEST_DIR `)\.
+
+*Type:*
+list of string
+
+*Default:*
+
+```nix
+[
+  "."
+]
+```
+
+*Declared by:*
+ - [lib/modules/package-settings\.nix](https://github.com/schlarpc/breakbulk/blob/main/lib/modules/package-settings.nix)
+
 ## `packages.<name>.predictSources.testCompiles`
 
 Whether ` predictSources ` narrows this package’s test compiles
@@ -928,7 +1029,8 @@ fixtures, and its run fails although its own view has them\. Turn
 it on for a package whose tests find their files otherwise (a
 path relative to the working directory, or
 ` std::env::var("CARGO_MANIFEST_DIR") ` at run time), or through
-their own ` env! `\.
+their own ` env! `, or whose macros that do are in
+[` pathArguments `](\#packagesnamepredictsourcespatharguments)\.
 
 *Type:*
 boolean

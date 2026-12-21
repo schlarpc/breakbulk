@@ -378,7 +378,9 @@ repository root, when it is
   a predicted view, prediction may have left out anything: the hint names
   [`predictSources.keep`](options/packages.md#packagesnamepredictsourceskeep),
   saying that source prediction does not see files a proc macro, a build
-  script or a `macro_rules!` of another crate reads. A unit whose
+  script or a `macro_rules!` of another crate reads, and
+  [`predictSources.pathArguments`](options/packages.md#packagesnamepredictsourcespatharguments)
+  for the macro that reads it. A unit whose
   prediction fell back sees its own view, and its hints are that view's
   (`hints.view.fallback`). The path can come from another view of the
   package: a library builds a path into its `tests/` from

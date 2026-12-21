@@ -1927,7 +1927,9 @@ in
   # prediction does not see fails with a hint naming
   # predictSources.keep, and the kept path builds. The library includes
   # generated code through a variable its build script sets to an
-  # OUT_DIR path, which does not make it fall back.
+  # OUT_DIR path, which does not make it fall back. With `page!` in
+  # `pathArguments` in place of the keep, the library builds and only
+  # the units that use `page!` keep the template.
   predict-sources =
     let
       changedBy =
@@ -2036,6 +2038,17 @@ in
         predictSourcesRepo "echo 'fn main() { println!(\"cargo:rustc-env=PROTO=x\"); }' > ps/build.rs"
           [ ];
       explainOf = repo: repo.workspaces.main.target.${native}.variants.default.explainPredictions;
+      # `page!()` in pathArguments in place of the keep: only the units
+      # whose sources use it keep the template.
+      viaArguments = predictSourcesRepo null [
+        {
+          packages.ps.predictSources = {
+            keep = lib.mkForce [ ];
+            pathArguments.page.paths = [ "templates/page.txt" ];
+          };
+        }
+      ];
+      argSpecs = specsOf viaArguments "default";
     in
     assert lib.assertMsg (
       got == want
@@ -2053,6 +2066,17 @@ in
       "predict-sources: specs ${
         builtins.toJSON (lib.mapAttrs (_: s: { inherit (s) kind keep test; }) specs)
       }";
+    assert lib.assertMsg
+      (
+        argSpecs."src:ps#lib/ps".pathArguments == {
+          page = {
+            relativeTo = [ "." ];
+            paths = [ "templates/page.txt" ];
+          };
+        }
+        && !(argSpecs."src:ps#run/custom-build/build-script-build" ? pathArguments)
+      )
+      "predict-sources: pathArguments specs ${builtins.toJSON (lib.mapAttrs (_: s: s.pathArguments or null) argSpecs)}";
     assert lib.assertMsg (lib.elem "Cargo.toml"
       (specsOf clippy "clippy")."src:ps#lib/ps".keep
     ) "predict-sources: a clippy variant's lib view does not keep the workspace's Cargo.toml";
@@ -2094,6 +2118,8 @@ in
         explained = explainOf predictSources;
         explainedOverlaid = explainOf overlaidRepo;
         explainedNoDirectives = explainOf noDirectives;
+        viaArgumentsPs = viaArguments.workspaces.main.packages.ps;
+        explainedArguments = explainOf viaArguments;
         hint = expectFailure "predict-sources-hint" missingLib [
           "ps/templates/page.txt"
           "packages.ps.predictSources.keep"
@@ -2118,6 +2144,9 @@ in
         grep -qx 'src:ps#lib/ps: predicted, [0-9]* paths' $explainedOverlaid
         grep -qx 'src:ps#run/custom-build/build-script-build: whole view' $explainedNoDirectives
         grep -q 'prints no `rerun-if-changed`' $explainedNoDirectives
+        [ "$($viaArgumentsPs/bin/ps)" = "42 data page proto" ]
+        grep -qx '  ps/templates/page.txt' $explainedArguments
+        grep -qx 'test-src:ps#test/t: predicted, 1 paths' $explainedArguments
         touch $out
       '';
 
